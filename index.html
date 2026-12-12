@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>星塵防線 Starfall</title>
+<meta name="description" content="1930 年代復古手繪卡通風直式飛行射擊。滑動閃躲、自動開火，帶著僚機穿越六座奇幻空域。">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1e140e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="星塵防線">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<style>
+  :root { --bg: #1e140e; --paper: #f6e7c1; --ink: #1e140e; --brass: #eab43d; --crimson: #b83227; --teal: #4c8c80; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100vh; height: 100dvh; background: var(--bg);
+    overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
+    font-family: "Georgia", "Baskerville", "PingFang TC", "Microsoft JhengHei", serif;
+  }
+  #game {
+    display: block; position: fixed; top: 0; left: 0;
+    width: 100%; height: 100vh; height: 100dvh; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  #rotate {
+    position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--paper); touch-action: none;
+    text-align: center; padding: 20px max(24px, env(safe-area-inset-right)) 20px max(24px, env(safe-area-inset-left));
+    font-size: 18px; line-height: 1.6;
+  }
+  @media (orientation: landscape) and (max-height: 600px) and (max-width: 1100px) and (hover: none) and (pointer: coarse) {
+    #rotate { display: flex; }
+  }
+  #rotate .ico { font-size: 48px; display: block; margin-bottom: 12px; }
+  #app-guide {
+    position: fixed; inset: 0; margin: auto; width: min(91vw, 25rem); z-index: 60;
+    max-height: 88vh; max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 2rem);
+    padding: clamp(16px, 5vw, 26px); overflow: auto; overscroll-behavior: contain; touch-action: pan-y;
+    border: 4px solid var(--ink); border-radius: 14px; background: var(--paper);
+    color: var(--ink); box-shadow: inset 0 0 0 2px #d3bd8d, 6px 6px var(--ink); line-height: 1.55;
+  }
+  #app-guide::backdrop { background: rgba(20, 12, 7, .82); }
+  #app-guide h1 { font-size: 1.45rem; line-height: 1.25; font-family: "Copperplate", "Georgia", "PingFang TC", serif; }
+  #app-guide .tag { margin: 0 0 5px; color: var(--crimson); font-weight: 800; font-size: .75rem; letter-spacing: .12em; }
+  #app-guide h2 { margin-top: 15px; font-size: 1rem; }
+  #app-guide p { margin-top: 4px; }
+  #app-guide .status { padding: 9px 12px; border-left: 4px solid var(--teal); background: #e8d9b0; }
+  #app-guide button { min-height: 46px; padding: 7px 16px; margin: 14px 6px 2px 0; font: inherit; font-weight: 700;
+    color: var(--ink); background: var(--brass); border: 3px solid var(--ink); border-radius: 9px; box-shadow: 2px 3px var(--ink); cursor: pointer; }
+  #app-guide button:focus-visible { outline: 3px solid var(--crimson); outline-offset: 2px; }
+  #app-guide:not([open]) { display: none; }
+  #counter-brief {
+    margin: auto; width: min(88vw, 23rem); max-height: 86dvh; overflow: auto;
+    padding: 24px; border: 4px solid var(--ink); border-radius: 14px; box-shadow: inset 0 0 0 2px #d3bd8d, 6px 7px var(--ink);
+    background: var(--paper); color: var(--ink); line-height: 1.55;
+  }
+  #counter-brief::backdrop { background: rgba(20, 12, 7, .85); }
+  #counter-brief small { font-weight: 800; letter-spacing: .12em; color: var(--crimson); }
+  #counter-brief h1 { font-size: 1.65rem; margin: .2em 0; font-family: "Copperplate", "Georgia", "PingFang TC", serif; }
+  #counter-brief button, #counter-brief a, #app-guide a { display:inline-block; font:inherit; font-weight:700; color:#2b5c55; padding:10px 4px; }
+  #counter-brief button { display:block; width:100%; margin-top:16px; border:3px solid var(--ink); border-radius:8px; background:var(--brass); color:var(--ink); box-shadow: 2px 3px var(--ink); cursor:pointer; }
+  #counter-brief button:disabled { opacity:.55; }
+  #counter-brief [data-rotate] { color: var(--crimson); }
+</style>
+</head>
+<body>
+  <canvas id="game" aria-label="星塵防線遊戲畫面">請用支援 Canvas 的瀏覽器開啟星塵防線。</canvas>
+  <div id="rotate" role="status"><div><span class="ico" aria-hidden="true">📱↻</span>請將手機轉回直向遊玩</div></div>
+  <noscript>星塵防線需要 JavaScript 才能啟動，請在瀏覽器開啟 JavaScript。</noscript>
+  <dialog id="app-guide" aria-labelledby="guide-title">
+    <p class="tag">STARFALL ／ 飛行手冊</p>
+    <h1 id="guide-title">把星塵防線帶上手機</h1>
+    <h2>目前的連線</h2><p id="app-status" class="status" role="status"></p>
+    <h2>從主畫面開啟</h2><p id="app-hint"></p>
+    <h2>保留進度</h2><p>星塵幣、機庫與紀錄存在目前的瀏覽器。下次請用同一裝置、同一網址開啟；不會自動與電腦同步。</p>
+    <h2>試飛場</h2><p><a href="?practice=counter">緋紅殲星・背砲攔截練習 →</a></p>
+    <button id="install-app" type="button" hidden>安裝遊戲</button><button id="close-guide" type="button" autofocus>回到遊戲</button>
+  </dialog>
+  <dialog id="counter-brief" aria-labelledby="counter-title">
+    <small>STARFALL ／ 試飛場 01</small>
+    <h1 id="counter-title">拆掉緋紅殲星的背砲</h1>
+    <p>看準雙環彈，把機頭移到它的彈道上。用自己的火線連攔三發，就能讓那座砲啞火。也可以不攔，往側邊躲。</p>
+    <p>可反覆練習，不消耗生命、不寫入正式進度。</p>
+    <p data-rotate hidden>請先把手機轉回直向。</p>
+    <button id="start-counter" type="button" autofocus>進入試飛場</button>
+    <a href="?">返回正式遊戲</a>
+  </dialog>
+  <script src="toon-score.js"></script>
+  <script src="content-data.js"></script>
+  <script src="game.js"></script>
+  <script src="app-shell.js"></script>
+</body>
+</html>
