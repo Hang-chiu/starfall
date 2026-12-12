@@ -561,6 +561,11 @@ const Sound = {
       this.tone(f, .42, "triangle", .14, this.sfx, 0, 0, 0, i * .045);
     });
   },
+  comicPanel() {
+    if (!this.ctx || this.muted) return;
+    this.noise(.055, .16, 1900, 600, 0, this.sfx, "bandpass", 0);
+    this.slide(220, 420, 310, .12, "triangle", .17, this.sfx, 0, .01);
+  },
   bossShot(kind, variant) {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
@@ -4003,8 +4008,9 @@ function startStoryChapter(chId, skipCutscene) {
     return true;
   }
   resetControls();
-  G.storyScene = { chapterId: ch.id, phase: "intro", idx: 0, starsEarned: 0, ptsEarned: 0, starBonus: 0, dustEarned: 0 };
+  G.storyScene = { chapterId: ch.id, phase: "intro", idx: 0, panelT: 0, starsEarned: 0, ptsEarned: 0, starBonus: 0, dustEarned: 0 };
   G.state = "cutscene";
+  Sound.comicPanel?.();
   return true;
 }
 function startChallengeRun() {
@@ -4028,10 +4034,11 @@ function openStoryVictory() {
   Ach.evaluate();
   resetControls();
   G.storyScene = {
-    chapterId: ch.id, phase: "outro", idx: 0,
+    chapterId: ch.id, phase: "outro", idx: 0, panelT: 0,
     starsEarned: stars, ptsEarned, starBonus, dustEarned,
   };
   G.state = "cutscene";
+  Sound.comicPanel?.();
 }
 function pauseGame() {
   if (G.state !== "playing" && G.state !== "tutorial") return;
@@ -4429,6 +4436,10 @@ function update(dt) {
       G.state = "menu";
       Ach.unlock("cinema_lover");
     }
+    return;
+  }
+  if (G.state === "cutscene" && G.storyScene) {
+    G.storyScene.panelT = (G.storyScene.panelT || 0) + dt;
     return;
   }
   if (G.state === "tutorial") { updateTutorial(dt); updatePlayerBank(dt); return; }
@@ -7886,114 +7897,399 @@ function storyTap(px, py) {
   }
 }
 
-// ── 《發條特攻隊》多格復古漫畫分鏡過場（戰前漫畫對話 ＋ 破關三格結算）────────────
+// ── 美式復古漫畫分鏡輔助繪製 ─────────────────────────────────────────────────
+function traceComicPoly(pts) {
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+    else ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.closePath();
+}
+function beginComicPanel(pts, fill, u) {
+  ctx.save();
+  traceComicPoly(pts.map(([px, py]) => [px + 3 * u, py + 3 * u]));
+  ctx.fillStyle = INK; ctx.fill();
+  ctx.restore();
+  ctx.save();
+  traceComicPoly(pts);
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.clip();
+}
+function endComicPanel(pts, u) {
+  ctx.restore();
+  ctx.save();
+  traceComicPoly(pts);
+  ctx.lineWidth = Math.max(2, 2.8 * u); ctx.strokeStyle = INK; ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.restore();
+}
+function drawBenDayDots(x, y, w, h, step, rad, color) {
+  ctx.save();
+  ctx.fillStyle = color;
+  let row = 0;
+  for (let dy = y; dy <= y + h; dy += step, row++) {
+    const xOff = (row % 2) * (step * 0.5);
+    for (let dx = x + xOff; dx <= x + w; dx += step) {
+      ctx.beginPath(); ctx.arc(dx, dy, rad, 0, TAU); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+function drawRadialSpeedlines(cx, cy, maxR, count, color, rot) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot || 0);
+  ctx.strokeStyle = color;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * TAU;
+    const r0 = maxR * (0.28 + ((i * 37) % 13) * 0.02);
+    ctx.lineWidth = (i % 3 === 0 ? 2.2 : 1.1);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+    ctx.lineTo(Math.cos(a) * maxR, Math.sin(a) * maxR);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawComicBubble(bx, by, bw, bh, tailX, tailY, spiky, speakerTag, tagColor, text, u) {
+  const cx = bx + bw / 2, cy = by + bh / 2;
+  const rx = bw / 2, ry = bh / 2;
+  const dirX = clamp(tailX - cx, -rx, rx);
+  const tailBaseX1 = clamp(cx + dirX * 0.45 - 8 * u, bx + 12 * u, bx + bw - 22 * u);
+  const tailBaseX2 = tailBaseX1 + 14 * u;
+  const tailBaseY = clamp(cy + (tailY >= cy ? ry * 0.55 : -ry * 0.55), by + 8 * u, by + bh - 8 * u);
+
+  ctx.save();
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+
+  const drawShape = (ox, oy) => {
+    if (spiky) {
+      const spikes = 18;
+      let bestI = 0, bestD = Infinity;
+      const pts = [];
+      for (let i = 0; i < spikes; i++) {
+        const a = (i / spikes) * TAU;
+        const rScale = i % 2 === 0 ? 1.07 : 0.90;
+        const vx = cx + ox + Math.cos(a) * rx * rScale;
+        const vy = cy + oy + Math.sin(a) * ry * rScale;
+        pts.push([vx, vy]);
+        if (i % 2 === 0) {
+          const d = Math.hypot(vx - (tailX + ox), vy - (tailY + oy));
+          if (d < bestD) { bestD = d; bestI = i; }
+        }
+      }
+      pts[bestI] = [tailX + ox, tailY + oy];
+      traceComicPoly(pts);
+    } else {
+      roundRect(bx + ox, by + oy, bw, bh, 12 * u);
+    }
+  };
+
+  // 硬黑偏移陰影
+  ctx.fillStyle = INK;
+  drawShape(2.5 * u, 2.5 * u); ctx.fill();
+  if (!spiky) {
+    ctx.beginPath();
+    ctx.moveTo(tailBaseX1 + 2.5 * u, tailBaseY + 2.5 * u);
+    ctx.lineTo(tailX + 2.5 * u, tailY + 2.5 * u);
+    ctx.lineTo(tailBaseX2 + 2.5 * u, tailBaseY + 2.5 * u);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // 外黑墨框
+  ctx.strokeStyle = INK; ctx.lineWidth = Math.max(2.4, 3.6 * u);
+  drawShape(0, 0); ctx.stroke();
+  if (!spiky) {
+    ctx.beginPath();
+    ctx.moveTo(tailBaseX1, tailBaseY); ctx.lineTo(tailX, tailY); ctx.lineTo(tailBaseX2, tailBaseY);
+    ctx.closePath(); ctx.stroke();
+  }
+
+  // 內層純白/微黃氣泡填充，蓋掉尾巴接縫
+  ctx.fillStyle = spiky ? "#fff5d6" : "#fffcf2";
+  drawShape(0, 0); ctx.fill();
+  if (!spiky) {
+    ctx.beginPath();
+    ctx.moveTo(tailBaseX1, tailBaseY); ctx.lineTo(tailX, tailY); ctx.lineTo(tailBaseX2, tailBaseY);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // 角色名牌貼條（微斜跨在氣泡左上）
+  const tagFontSize = 10.2 * u;
+  ctx.font = "900 " + tagFontSize + "px " + FONT_UI;
+  const tagW = Math.min(bw - 18 * u, Math.max(74 * u, ctx.measureText(speakerTag).width + 18 * u));
+  const tagH = 19 * u, tagX = bx + 10 * u, tagY = by - 9 * u;
+  inkPanel(tagX, tagY, tagW, tagH, tagColor || SUN, 4 * u, 2 * u);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = tagColor === VINTAGE_RED ? PAPER : INK;
+  ctx.fillText(speakerTag, tagX + tagW / 2, tagY + tagH / 2 + 0.5 * u, tagW - 8 * u);
+
+  // 氣泡內漫畫對白文字（設定字型後再折行量測）
+  const padX = spiky ? 16 * u : 12 * u;
+  const fontSize = Math.max(10.5, (bw > 240 ? 13 : 11.8) * u);
+  ctx.font = "800 " + fontSize + "px " + FONT_UI;
+  const maxTW = Math.max(60 * u, bw - padX * 2);
+  const wrapped = wrapLines(text, maxTW);
+  const maxLines = Math.max(2, Math.floor((bh - 22 * u) / (fontSize * 1.38)));
+  const shown = wrapped.slice(0, maxLines);
+  const lineH = fontSize * 1.36;
+  const textStartY = by + Math.max(18 * u, (bh - shown.length * lineH) / 2 + lineH * 0.48 + 3 * u);
+  ctx.textAlign = "left"; ctx.fillStyle = INK;
+  shown.forEach((ln, li) => {
+    ctx.fillText(ln, bx + padX, textStartY + li * lineH, maxTW);
+  });
+  ctx.restore();
+}
+function cutsceneSpeakerIsHero(speaker) {
+  return speaker.indexOf("王牌") !== -1 || speaker.indexOf("巴尼") !== -1
+    || speaker.indexOf("黛西") !== -1 || speaker.indexOf("奧托") !== -1
+    || speaker.indexOf("哨兵") !== -1 || speaker.indexOf("燈塔") !== -1;
+}
+function cutsceneSpeakerPilotId(speaker) {
+  if (speaker.indexOf("黛西") !== -1) return "spreader";
+  if (speaker.indexOf("奧托") !== -1) return "hunter";
+  if (speaker.indexOf("巴尼") !== -1) return "vanguard";
+  if (speaker.indexOf("哨兵") !== -1) return "vulcan";
+  if (speaker.indexOf("燈塔") !== -1) return "piercer";
+  return Meta.selected;
+}
+
+// ── 《發條特攻隊》風格斜切三格美式漫畫過場 ────────────────────────────────────
 function drawCutscene() {
-  const sc = G.storyScene || { chapterId: G.storyChapter, phase: "intro", idx: 0 };
+  const sc = G.storyScene || { chapterId: G.storyChapter, phase: "intro", idx: 0, panelT: 1 };
   const ch = STORY_CHAPTERS.find((c) => c.id === sc.chapterId) || STORY_CHAPTERS[0];
   const lines = sc.phase === "outro" ? (ch.outro || []) : (ch.intro || []);
+  const pt = sc.panelT != null ? sc.panelT : 1;
 
   const availW = W - SAFE.left - SAFE.right, availH = H - SAFE.top - SAFE.bottom;
   const wide = availW >= 690 && availW / availH > 1.1;
-  const u = Math.min(wide ? 1.28 : 1.16, availW / (wide ? 820 : 370), availH / (wide ? 540 : 670));
-  const w = Math.min(availW - 18 * u, (wide ? 820 : 444) * u);
-  const h = Math.min(availH - 18 * u, (wide ? 510 : 640) * u);
+  const u = Math.min(wide ? 1.24 : 1.14, availW / (wide ? 820 : 372), availH / (wide ? 560 : 695));
+  const w = Math.min(availW - 14 * u, (wide ? 840 : 448) * u);
+  const h = Math.min(availH - 14 * u, (wide ? 540 : 685) * u);
   const left = SAFE.left + (availW - w) / 2, top = SAFE.top + (availH - h) / 2;
-  const pad = 14 * u, x = left + pad, cw = w - pad * 2;
+  const pad = 12 * u, x = left + pad, cw = w - pad * 2;
 
   ctx.save();
-  ctx.fillStyle = "rgba(18, 10, 6, 0.90)"; ctx.fillRect(0, 0, W, H);
-  inkPanel(left, top, w, h, PAPER, 10 * u, 5 * u, true);
+  ctx.fillStyle = "rgba(18, 10, 6, 0.92)"; ctx.fillRect(0, 0, W, H);
+  // 復古報紙漫畫整頁底版 + 內雙框線
+  inkPanel(left, top, w, h, "#f4e2b8", 8 * u, 5 * u, true);
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.6 * u;
+  ctx.strokeRect(left + 5 * u, top + 5 * u, w - 10 * u, h - 10 * u);
 
-  // 漫畫頁刊頭
-  ctx.textBaseline = "middle"; ctx.textAlign = "center";
-  ctx.fillStyle = VINTAGE_RED; ctx.font = "900 " + 12 * u + "px " + FONT_DISPLAY;
-  ctx.fillText(ch.ep + " · " + (sc.phase === "outro" ? "VICTORY COMIC · 捷報特刊" : "ACTION COMIC · 出擊漫畫"), left + w / 2, top + 20 * u);
-  ctx.fillStyle = INK; ctx.font = "900 " + 21 * u + "px " + FONT_DISPLAY;
-  ctx.fillText("第 " + ch.id + " 章：" + ch.title, left + w / 2, top + 44 * u, cw);
+  // 漫畫頁頂部刊頭（ISSUE 編號 + 章節大標題 + 10¢ 復古售價圓章）
+  const headH = 44 * u;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillStyle = VINTAGE_RED; ctx.font = "900 " + 10.5 * u + "px " + FONT_DISPLAY;
+  ctx.fillText("STARFALL COMICS · ISSUE #" + String(ch.id).padStart(2, "0") + (sc.phase === "outro" ? " [END]" : ""), x + 2 * u, top + 16 * u, cw - 52 * u);
+  ctx.fillStyle = INK; ctx.font = "italic 900 " + 19 * u + "px " + FONT_DISPLAY;
+  ctx.fillText("第 " + ch.id + " 章：" + ch.title, x + 2 * u, top + 34 * u, cw - 52 * u);
 
-  // 第 1 格漫畫（上寬格：對峙行動場景 ＋ 擬聲詞爆炸印章 / 破關三星歡慶）
-  const p1Y = top + 64 * u, p1H = h * 0.30;
-  inkPanel(x, p1Y, cw, p1H, "#231710", 6 * u, 3 * u);
-  if (sc.phase === "outro") {
-    ctx.fillStyle = SUN; ctx.font = "900 " + 34 * u + "px " + FONT_DISPLAY;
-    const stars = sc.starsEarned || 3;
-    ctx.fillText("★".repeat(stars) + "☆".repeat(3 - stars), left + w / 2, p1Y + p1H * 0.30);
-    ctx.fillStyle = PAPER; ctx.font = "900 " + 14.5 * u + "px " + FONT_UI;
-    ctx.fillText("通關戰果：🎫 +" + (sc.ptsEarned || 0) + " 積分  ·  ✦ +" + (sc.dustEarned || 0) + " 星塵", left + w / 2, p1Y + p1H * 0.62, cw - 16 * u);
-    ctx.fillStyle = TURQUOISE; ctx.font = "bold " + 11.5 * u + "px " + FONT_UI;
-    ctx.fillText(ch.id >= 10 ? "🎉 大結局！黃金大擺錘重新運轉！" : "第 " + (ch.id + 1) + " 章浮空島已解鎖！", left + w / 2, p1Y + p1H * 0.84, cw - 16 * u);
+  const stampX = left + w - pad - 18 * u, stampY = top + 25 * u;
+  ctx.beginPath(); ctx.arc(stampX, stampY, 15 * u, 0, TAU);
+  ctx.fillStyle = SUN; ctx.fill();
+  ctx.lineWidth = 2 * u; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.textAlign = "center"; ctx.fillStyle = INK; ctx.font = "900 " + 10 * u + "px " + FONT_DISPLAY;
+  ctx.fillText("10¢", stampX, stampY + 0.5 * u);
+
+  // 三格斜切幾何版面配置（直立三層瀑布分鏡 / 寬螢幕上全寬＋下兩分鏡）
+  const comicTop = top + headH + 6 * u;
+  const footH = 44 * u;
+  const comicH = h - headH - footH - 12 * u;
+  const gutter = 8 * u;
+  const skew = 10 * u;
+
+  // ── 第 1 格（建立場景寬幅圖：真實章節底圖 + 敵我對峙 / 勝利三星寶典）──────────
+  const p1H = comicH * (wide ? 0.42 : 0.31);
+  const p1Pts = wide
+    ? [[x, comicTop], [x + cw, comicTop], [x + cw, comicTop + p1H], [x, comicTop + p1H + skew * 0.5]]
+    : [[x, comicTop], [x + cw, comicTop], [x + cw, comicTop + p1H - skew], [x, comicTop + p1H + skew]];
+
+  beginComicPanel(p1Pts, "#23364b", u);
+  const zoneImg = mapArtImages[ch.zone];
+  if (mapArtState[ch.zone] === "ready" && zoneImg && zoneImg.naturalWidth > 0) {
+    const fit = Math.max(cw / zoneImg.naturalWidth, (p1H + skew) / zoneImg.naturalHeight);
+    ctx.drawImage(zoneImg, x + (cw - zoneImg.naturalWidth * fit) / 2, comicTop + (p1H - zoneImg.naturalHeight * fit) * 0.4, zoneImg.naturalWidth * fit, zoneImg.naturalHeight * fit);
+    ctx.fillStyle = "rgba(26, 17, 11, 0.34)";
+    ctx.fillRect(x, comicTop - skew, cw, p1H + skew * 2);
   } else {
-    ctx.save(); ctx.translate(left + w * 0.28, p1Y + p1H * 0.56); ctx.rotate(0.18);
-    drawSkinAura(0, 0, 1.25 * u, Meta.equippedSkin, G.time);
-    drawPlayerShip(1.25 * u, 4, Meta.shipDef().color, Meta.selected, Meta.equippedSkin);
+    const zg = ctx.createLinearGradient(0, comicTop, 0, comicTop + p1H);
+    zg.addColorStop(0, "#2f4e6d"); zg.addColorStop(1, ch.islandColor || "#8ab3b8");
+    ctx.fillStyle = zg; ctx.fillRect(x, comicTop - skew, cw, p1H + skew * 2);
+  }
+  drawRadialSpeedlines(x + cw * 0.5, comicTop + p1H * 0.5, cw * 0.65, 22, "rgba(251, 240, 210, 0.16)", G.time * 0.08);
+
+  if (sc.phase === "outro") {
+    const stars = sc.starsEarned || 3;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = INK; ctx.font = "900 " + 36 * u + "px " + FONT_DISPLAY;
+    ctx.fillText("★".repeat(stars) + "☆".repeat(3 - stars), x + cw * 0.5 + 2 * u, comicTop + p1H * 0.42 + 2 * u);
+    ctx.fillStyle = SUN;
+    ctx.fillText("★".repeat(stars) + "☆".repeat(3 - stars), x + cw * 0.5, comicTop + p1H * 0.42);
+    inkPanel(x + cw * 0.14, comicTop + p1H * 0.64, cw * 0.72, 26 * u, "#fbf0d2", 5 * u, 2 * u);
+    ctx.fillStyle = "#7a3b0e"; ctx.font = "900 " + 12.5 * u + "px " + FONT_UI;
+    ctx.fillText("戰利品：🎫 +" + (sc.ptsEarned || 0) + " 積分  ·  ✦ +" + (sc.dustEarned || 0) + " 星塵", x + cw * 0.5, comicTop + p1H * 0.64 + 13 * u, cw * 0.68);
+  } else {
+    // 英雄機左衝＋章節魔王右鎮
+    ctx.save(); ctx.translate(x + cw * 0.25, comicTop + p1H * 0.58); ctx.rotate(0.42);
+    drawSkinAura(0, 0, 1.45 * u, Meta.equippedSkin, G.time);
+    drawPlayerShip(1.45 * u, 4, Meta.shipDef().color, Meta.selected, Meta.equippedSkin);
     ctx.restore();
-    // 中央漫畫擬聲詞爆炸印章
-    ctx.save(); ctx.translate(left + w * 0.50, p1Y + p1H * 0.44); ctx.rotate(-0.10);
-    flashPath(0, 0, 48 * u, 24 * u); inkFill(SUN);
-    ctx.fillStyle = VINTAGE_RED; ctx.font = "italic 900 " + 14 * u + "px " + FONT_DISPLAY;
-    ctx.fillText(ch.sfx || "CLANG!", 0, 1 * u);
-    ctx.restore();
-    // 右側章節首領剪影
-    ctx.save(); ctx.translate(left + w * 0.74, p1Y + p1H * 0.48);
+
     const bk = BOSS_KINDS[ch.bossKind % BOSS_KINDS.length];
-    ctx.fillStyle = bk.color; ctx.strokeStyle = PAPER; ctx.lineWidth = 2.5 * u;
-    ctx.beginPath(); ctx.arc(0, 0, 24 * u, 0, TAU); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = PAPER; ctx.font = "900 " + 10.5 * u + "px " + FONT_UI;
-    ctx.fillText("BOSS：" + bk.name, 0, 36 * u);
+    const bossIdx = ch.bossKind % 6;
+    ctx.save(); ctx.translate(x + cw * 0.77, comicTop + p1H * 0.50);
+    if (spriteAtlasReady("boss")) {
+      drawAtlasCell("boss", bossIdx, 94 * u, 84 * u);
+    } else {
+      ctx.fillStyle = bk.color; ctx.strokeStyle = PAPER; ctx.lineWidth = 2.5 * u;
+      ctx.beginPath(); ctx.arc(0, 0, 26 * u, 0, TAU); ctx.fill(); ctx.stroke();
+    }
     ctx.restore();
   }
 
-  // 第 2 & 第 3 格漫畫（對話分鏡格：顯示頭像與氣泡台詞）
-  const panelsTop = p1Y + p1H + 10 * u, panelsH = h - (panelsTop - top) - 56 * u;
-  const pCount = Math.min(2, Math.max(1, lines.length));
-  const pGap = 8 * u, panelH = (panelsH - (pCount - 1) * pGap) / pCount;
-  for (let pi = 0; pi < pCount; pi++) {
-    const ln = lines[pi] || lines[0] || { speaker: "指揮中心", role: "無線電", text: ch.theme };
-    const py0 = panelsTop + pi * (panelH + pGap);
-    const revealed = pi <= (sc.idx || 0);
-    const active = pi === (sc.idx || 0);
-    inkPanel(x, py0, cw, panelH, active ? "#fff6dc" : revealed ? "#fbf0d2" : "#dfd1af", 7 * u, active ? 3 * u : 2 * u);
+  // 左上黃色漫畫旁白說明方塊
+  const narTxt = sc.phase === "outro"
+    ? ("【捷報】" + (ch.id >= 10 ? "黃金大擺錘重啟！" : "第 " + (ch.id + 1) + " 章浮空島解鎖"))
+    : ("【旁白】" + ch.theme);
+  ctx.font = "900 " + 10 * u + "px " + FONT_UI;
+  const narW = Math.min(cw * 0.68, ctx.measureText(narTxt).width + 16 * u);
+  inkPanel(x + 8 * u, comicTop + 7 * u, narW, 20 * u, "#f8d568", 2 * u, 2 * u);
+  ctx.textAlign = "left"; ctx.fillStyle = INK;
+  ctx.fillText(narTxt, x + 15 * u, comicTop + 17.5 * u, narW - 12 * u);
+  endComicPanel(p1Pts, u);
+
+  // 跨出第 1 格底邊的復古漫畫擬聲詞爆炸貼紙 (WHOOSH! / CLANG! / KABOOM!)
+  if (sc.phase !== "outro") {
+    ctx.save();
+    ctx.translate(x + cw * 0.52, comicTop + p1H - 4 * u); ctx.rotate(-0.11);
+    flashPath(0, 0, 48 * u, 22 * u); inkFill(SUN);
+    ctx.textAlign = "center"; ctx.fillStyle = VINTAGE_RED;
+    ctx.font = "italic 900 " + 13.5 * u + "px " + FONT_DISPLAY;
+    ctx.fillText(ch.sfx || "CLANG!", 0, 1 * u);
+    ctx.restore();
+  }
+
+  // ── 第 2 格與第 3 格（正反拍角色近景大頭＋尖尾漫畫對白氣泡）─────────────────────
+  const row2Top = comicTop + p1H + gutter;
+  const remH = comicH - p1H - gutter;
+  const p2H = wide ? remH : (remH - gutter) * 0.50;
+  const p3Top = wide ? row2Top : row2Top + p2H + gutter;
+  const p3H = wide ? remH : remH - p2H - gutter;
+  const halfW = (cw - gutter) * 0.5;
+
+  const panelConfigs = [
+    {
+      idx: 0,
+      pts: wide
+        ? [[x, row2Top + skew * 0.5], [x + halfW, row2Top], [x + halfW - skew * 0.4, row2Top + p2H], [x, row2Top + p2H]]
+        : [[x, row2Top + skew], [x + cw, row2Top - skew], [x + cw, row2Top + p2H + skew * 0.8], [x, row2Top + p2H - skew * 0.8]],
+      box: wide ? { x, y: row2Top, w: halfW, h: p2H } : { x, y: row2Top, w: cw, h: p2H },
+      reverse: false,
+      bg: "#f9ecd0",
+      dotCol: "rgba(217, 107, 56, 0.16)",
+      speedCol: "rgba(201, 59, 43, 0.10)",
+    },
+    {
+      idx: 1,
+      pts: wide
+        ? [[x + halfW + gutter, row2Top], [x + cw, row2Top], [x + cw, row2Top + p3H], [x + halfW + gutter - skew * 0.4, row2Top + p3H]]
+        : [[x, p3Top - skew * 0.8], [x + cw, p3Top + skew * 0.8], [x + cw, p3Top + p3H], [x, p3Top + p3H]],
+      box: wide ? { x: x + halfW + gutter, y: row2Top, w: halfW, h: p3H } : { x, y: p3Top, w: cw, h: p3H },
+      reverse: true,
+      bg: "#d9ece6",
+      dotCol: "rgba(53, 102, 93, 0.16)",
+      speedCol: "rgba(234, 180, 61, 0.16)",
+    },
+  ];
+
+  for (const cfg of panelConfigs) {
+    const ln = lines[cfg.idx] || lines[0] || { speaker: "指揮中心", role: "無線電", text: ch.theme };
+    const revealed = cfg.idx <= (sc.idx || 0);
+    const active = cfg.idx === (sc.idx || 0);
+    const slam = active ? clamp(pt / 0.18, 0, 1) : 1;
+
+    beginComicPanel(cfg.pts, revealed ? cfg.bg : "#d8c8a2", u);
+    const bx0 = cfg.box.x, by0 = cfg.box.y, bw0 = cfg.box.w, bh0 = cfg.box.h;
 
     if (!revealed) {
-      ctx.textAlign = "center"; ctx.fillStyle = SEPIA_MUTED;
-      ctx.font = "800 " + 12.5 * u + "px " + FONT_UI;
-      ctx.fillText("第 " + (pi + 2) + " 格待展開（點擊繼續劇情 ▶）", left + w / 2, py0 + panelH / 2);
+      drawBenDayDots(bx0, by0 - skew, bw0, bh0 + skew * 2, 11 * u, 1.8 * u, "rgba(30, 20, 14, 0.10)");
+      ctx.textAlign = "center"; ctx.fillStyle = "#5c4a35";
+      ctx.font = "900 " + 13 * u + "px " + FONT_UI;
+      ctx.fillText("⋯ 第 " + (cfg.idx + 2) + " 格待揭曉（點擊翻閱漫畫 ▶）", bx0 + bw0 / 2, by0 + bh0 / 2);
+      endComicPanel(cfg.pts, u);
       continue;
     }
 
-    const isHero = ln.speaker.indexOf("王牌") !== -1 || ln.speaker.indexOf("巴尼") !== -1 || ln.speaker.indexOf("黛西") !== -1 || ln.speaker.indexOf("奧托") !== -1;
-    const pSize = Math.min(24 * u, panelH * 0.34);
+    ctx.save();
+    if (active && slam < 1) {
+      const scFactor = 0.92 + 0.08 * Math.sin(slam * Math.PI * 0.5);
+      ctx.translate(bx0 + bw0 / 2, by0 + bh0 / 2);
+      ctx.scale(scFactor, scFactor);
+      ctx.translate(-(bx0 + bw0 / 2), -(by0 + bh0 / 2));
+    }
+
+    drawBenDayDots(bx0, by0 - skew, bw0, bh0 + skew * 2, 10 * u, 1.7 * u, cfg.dotCol);
+
+    const isHero = cutsceneSpeakerIsHero(ln.speaker);
+    const pR = clamp(Math.min(bh0 * 0.34, bw0 * 0.16), 24 * u, 38 * u);
+    const charX = cfg.reverse ? (bx0 + bw0 - pR - 14 * u) : (bx0 + pR + 14 * u);
+    const charY = by0 + bh0 * 0.54;
+    drawRadialSpeedlines(charX, charY, bw0 * 0.72, 18, cfg.speedCol, (cfg.idx ? -1 : 1) * G.time * 0.12);
+
+    // 繪製說話者大頭分鏡特寫（英雄或章節魔王）
     if (isHero) {
-      const pid = ln.speaker.indexOf("黛西") !== -1 ? "spreader" : ln.speaker.indexOf("奧托") !== -1 ? "hunter" : Meta.selected;
-      drawPilotPortrait(x + 12 * u + pSize, py0 + panelH / 2, pSize, pid, G.time);
+      drawPilotPortrait(charX, charY, pR, cutsceneSpeakerPilotId(ln.speaker), G.time);
     } else {
       const bk = BOSS_KINDS[ch.bossKind % BOSS_KINDS.length];
-      ctx.save(); ctx.translate(x + 12 * u + pSize, py0 + panelH / 2);
-      ctx.fillStyle = bk.color; ctx.strokeStyle = INK; ctx.lineWidth = 2.5 * u;
-      ctx.beginPath(); ctx.arc(0, 0, pSize, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = PAPER; ctx.font = "900 " + 14 * u + "px " + FONT_DISPLAY;
-      ctx.fillText("😈", 0, 1 * u);
+      ctx.save(); ctx.translate(charX, charY);
+      ctx.beginPath(); ctx.arc(0, 0, pR, 0, TAU);
+      ctx.fillStyle = "#3a1e18"; ctx.fill();
+      ctx.lineWidth = 2.6 * u; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.save(); ctx.beginPath(); ctx.arc(0, 0, pR * 0.90, 0, TAU); ctx.clip();
+      if (spriteAtlasReady("boss")) {
+        drawAtlasCell("boss", ch.bossKind % 6, pR * 2.1, pR * 1.9);
+      } else {
+        ctx.fillStyle = bk.color;
+        ctx.beginPath(); ctx.arc(0, 0, pR * 0.65, 0, TAU); ctx.fill();
+      }
+      ctx.restore();
       ctx.restore();
     }
 
-    const tx = x + 24 * u + pSize * 2, tw = cw - 34 * u - pSize * 2;
-    ctx.textAlign = "left";
-    ctx.fillStyle = VINTAGE_RED; ctx.font = "900 " + 11.5 * u + "px " + FONT_UI;
-    ctx.fillText(ln.speaker + "（" + ln.role + "）", tx, py0 + panelH * 0.24, tw);
-    ctx.fillStyle = INK; ctx.font = "700 " + 12.5 * u + "px " + FONT_UI;
-    wrapLines(ln.text, tw).slice(0, 3).forEach((rowTxt, ri) => {
-      ctx.fillText(rowTxt, tx, py0 + panelH * (0.50 + ri * 0.21), tw);
-    });
+    // 尖尾漫畫對白氣泡（Boss/反派使用鋸齒怒吼框，英雄使用經典白泡）
+    const gapC = 14 * u;
+    const bubW = Math.max(120 * u, bw0 - pR * 2 - 42 * u);
+    const bubH = Math.min(bh0 - 26 * u, 106 * u);
+    const bubX = cfg.reverse ? (bx0 + 12 * u) : (charX + pR + gapC);
+    const bubY = by0 + (bh0 - bubH) / 2 + 4 * u;
+    const tailTargetX = cfg.reverse ? (charX - pR * 0.72) : (charX + pR * 0.72);
+    const tailTargetY = charY + 2 * u;
+
+    drawComicBubble(
+      bubX, bubY, bubW, bubH, tailTargetX, tailTargetY,
+      !isHero, ln.speaker + " · " + ln.role, isHero ? TURQUOISE : VINTAGE_RED, ln.text, u
+    );
+
+    if (cfg.idx === 1) {
+      ctx.textAlign = cfg.reverse ? "left" : "right";
+      ctx.fillStyle = VINTAGE_RED; ctx.font = "italic 900 " + 10 * u + "px " + FONT_DISPLAY;
+      ctx.fillText(sc.phase === "outro" ? "★ TO BE CONTINUED..." : "⚔ READY FOR TAKEOFF!",
+        cfg.reverse ? bx0 + 12 * u : bx0 + bw0 - 12 * u, by0 + bh0 - 11 * u);
+    }
+    ctx.restore();
+    endComicPanel(cfg.pts, u);
   }
 
   // 下方按鈕列
-  const footY = top + h - 28 * u, bh = 34 * u;
+  const footY = top + h - 24 * u, bh = 32 * u;
   ui.cutNext = null; ui.cutSkip = null; ui.cutPlay = null; ui.cutNextChap = null; ui.cutReplay = null; ui.cutBack = null;
   const isLast = (sc.idx || 0) >= lines.length - 1;
   if (!isLast) {
     const bw = (cw - 10 * u) / 2;
     ui.cutSkip = pill(x + bw / 2, footY, bw, bh, sc.phase === "outro" ? "跳過結尾" : "直接出擊 ⏭", false, 12.5 * u);
-    ui.cutNext = pill(x + bw + 10 * u + bw / 2, footY, bw, bh, "展開下一格 ▶", true, 12.5 * u);
+    ui.cutNext = pill(x + bw + 10 * u + bw / 2, footY, bw, bh, "翻開下一格 ▶", true, 12.5 * u);
   } else if (sc.phase === "intro") {
     const bw = (cw - 10 * u) / 2;
     ui.cutBack = pill(x + bw / 2, footY, bw, bh, "← 返回地圖", false, 12.5 * u);
@@ -8016,12 +8312,14 @@ function cutsceneTap(px, py) {
   if (inRect(px, py, ui.cutNext)) {
     uiTap(px, py, "tap");
     sc.idx = Math.min(lines.length - 1, (sc.idx || 0) + 1);
+    sc.panelT = 0; G.shake = Math.max(G.shake, 4);
+    Sound.comicPanel?.();
     return;
   }
   if (inRect(px, py, ui.cutSkip)) {
     uiTap(px, py, "confirm");
     if (sc.phase === "intro") startGame({ mode: "story", chapterId: ch.id });
-    else sc.idx = Math.max(0, lines.length - 1);
+    else { sc.idx = Math.max(0, lines.length - 1); sc.panelT = 0; Sound.comicPanel?.(); }
     return;
   }
   if (inRect(px, py, ui.cutPlay)) {
@@ -8045,10 +8343,12 @@ function cutsceneTap(px, py) {
     G.state = "story";
     return;
   }
-  // 點擊任意位置推進對話
+  // 點擊任意位置推進漫畫下一格
   if (sc.idx < lines.length - 1) {
     uiTap(px, py, "tap");
     sc.idx++;
+    sc.panelT = 0; G.shake = Math.max(G.shake, 4);
+    Sound.comicPanel?.();
   }
 }
 
