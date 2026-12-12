@@ -12,6 +12,7 @@ window.StarfallContent = (() => {
     {
       id: 1, ep: "EPISODE I", title: "晨曦港警報",
       theme: "序幕：黃金發條失竊，初戰緋紅先鋒",
+      sfx: "CLANG!", islandIcon: "harbor", islandColor: "#e69c2e",
       zone: 0, bossKind: 0, waves: 4, waveOffset: 0,
       clearPoints: 350, clearStars: 80,
       intro: [
@@ -26,6 +27,7 @@ window.StarfallContent = (() => {
     {
       id: 2, ep: "EPISODE II", title: "極光冰峽追擊",
       theme: "冰雪迷霧中的發條線索",
+      sfx: "WHOOSH!", islandIcon: "ice", islandColor: "#63b3d1",
       zone: 1, bossKind: 1, waves: 4, waveOffset: 3,
       clearPoints: 450, clearStars: 100,
       intro: [
@@ -40,6 +42,7 @@ window.StarfallContent = (() => {
     {
       id: 3, ep: "EPISODE III", title: "赤砂峽谷伏擊",
       theme: "沙漠俯衝中隊的包圍網",
+      sfx: "SWOOSH!", islandIcon: "canyon", islandColor: "#d9783b",
       zone: 2, bossKind: 2, waves: 4, waveOffset: 6,
       clearPoints: 550, clearStars: 120,
       intro: [
@@ -54,6 +57,7 @@ window.StarfallContent = (() => {
     {
       id: 4, ep: "EPISODE IV", title: "熔火鍛爐的陰謀",
       theme: "火山地熱驅動的結晶兵器",
+      sfx: "CRACK!", islandIcon: "volcano", islandColor: "#c93b2b",
       zone: 3, bossKind: 3, waves: 5, waveOffset: 9,
       clearPoints: 680, clearStars: 140,
       intro: [
@@ -68,6 +72,7 @@ window.StarfallContent = (() => {
     {
       id: 5, ep: "EPISODE V", title: "風暴海上的重力燈塔",
       theme: "黑夜狂浪裡的重力要塞",
+      sfx: "RUMBLE!", islandIcon: "storm", islandColor: "#5a769e",
       zone: 4, bossKind: 4, waves: 5, waveOffset: 12,
       clearPoints: 800, clearStars: 160,
       intro: [
@@ -82,6 +87,7 @@ window.StarfallContent = (() => {
     {
       id: 6, ep: "EPISODE VI", title: "菌傘地心的秘密工坊",
       theme: "異星鐘錶密室與獵艦護衛",
+      sfx: "TICK-TOCK!", islandIcon: "clock", islandColor: "#8b6cc9",
       zone: 5, bossKind: 5, waves: 5, waveOffset: 16,
       clearPoints: 950, clearStars: 185,
       intro: [
@@ -96,6 +102,7 @@ window.StarfallContent = (() => {
     {
       id: 7, ep: "EPISODE VII", title: "港灣逆襲・雙倍火力",
       theme: "重返軌道港奪回外環齒輪",
+      sfx: "BANG!", islandIcon: "harbor", islandColor: "#eab43d",
       zone: 0, bossKind: 0, waves: 5, waveOffset: 20,
       clearPoints: 1100, clearStars: 210,
       intro: [
@@ -110,6 +117,7 @@ window.StarfallContent = (() => {
     {
       id: 8, ep: "EPISODE VIII", title: "冰原風暴・稜鏡審判",
       theme: "極地幻象與折射彈幕考驗",
+      sfx: "ZAP!", islandIcon: "ice", islandColor: "#5fa89b",
       zone: 1, bossKind: 3, waves: 5, waveOffset: 24,
       clearPoints: 1250, clearStars: 240,
       intro: [
@@ -124,6 +132,7 @@ window.StarfallContent = (() => {
     {
       id: 9, ep: "EPISODE IX", title: "火山決戰・深淵引潮",
       theme: "跨越熔岩防線直搗總部",
+      sfx: "BOOM!", islandIcon: "volcano", islandColor: "#b8442a",
       zone: 3, bossKind: 4, waves: 5, waveOffset: 29,
       clearPoints: 1400, clearStars: 280,
       intro: [
@@ -137,6 +146,7 @@ window.StarfallContent = (() => {
     {
       id: 10, ep: "EPISODE X", title: "終幕・黃金發條大對決",
       theme: "噬星活核最終決戰，迎回大擺錘！",
+      sfx: "KABOOM!", islandIcon: "clock", islandColor: "#d4931d",
       zone: 5, bossKind: 5, waves: 5, waveOffset: 35,
       clearPoints: 1800, clearStars: 360,
       intro: [
@@ -149,6 +159,76 @@ window.StarfallContent = (() => {
       ],
     },
   ];
+
+  const STORY_STAR_CHESTS = [
+    { id: "chest_6",  stars: 6,  points: 400,  dust: 150, label: "青銅發條箱" },
+    { id: "chest_15", stars: 15, points: 800,  dust: 300, label: "白銀發條箱" },
+    { id: "chest_24", stars: 24, points: 1500, dust: 500, label: "黃金發條箱" },
+    { id: "chest_30", stars: 30, points: 3000, dust: 1000, label: "皇家大擺錘箱" },
+  ];
+
+  const PILOT_PROFILES = {
+    vanguard: {
+      id: "vanguard", pilotName: "艾克 Ace", rarity: "A", element: "疾風", elColor: "#5fa89b",
+      title: "天空新星", portrait: "ace",
+      gunName: "發條速射砲",
+      stuntName: "旋風烈焰",
+      stuntDesc: "鬆手吸收粉紅子彈後，放出 3 枚追蹤火焰彈反擊",
+      ultName: "全屏發條大爆破",
+      ultDesc: "短暫無敵並清空全場敵彈、轟炸全螢幕敵機",
+      passive: "吸粉充能速度 +15%",
+    },
+    vulcan: {
+      id: "vulcan", pilotName: "查理 Charlie", rarity: "A", element: "烈陽", elColor: "#d96b38",
+      title: "棒球頑童", portrait: "charlie",
+      gunName: "快球連發砲",
+      stuntName: "幽靈飛盤",
+      stuntDesc: "吸收粉紅子彈後投出穿透彈跳幽靈飛盤",
+      ultName: "汪汪幽靈衝鋒",
+      ultDesc: "召喚 8 隻幽靈衝鋒犬橫掃戰場並淨空彈幕",
+      passive: "飛盤穿透傷害提升",
+    },
+    spreader: {
+      id: "spreader", pilotName: "黛西 Daisy", rarity: "A", element: "寒霜", elColor: "#5aa7c9",
+      title: "極地領航兔", portrait: "daisy",
+      gunName: "冰晶寬幅散彈",
+      stuntName: "霜星扇射",
+      stuntDesc: "吸收粉紅子彈後展開 7 發扇形穿透冰晶射擊",
+      ultName: "極光寒霜風暴",
+      ultDesc: "凍結清彈並降下 24 發廣域冰晶齊射",
+      passive: "散彈覆蓋範圍擴大",
+    },
+    piercer: {
+      id: "piercer", pilotName: "亞梅莉亞 Amelia", rarity: "A", element: "雷鳴", elColor: "#8b6cc9",
+      title: "王牌獵王家", portrait: "amelia",
+      gunName: "雷鳴貫穿主砲",
+      stuntName: "剃刀雷射",
+      stuntDesc: "吸收粉紅子彈後劈出高傷貫穿電漿光束",
+      ultName: "天雷超載光柱",
+      ultDesc: "持續釋放加寬雷射光柱蒸發魔王與彈幕",
+      passive: "對魔王傷害 +15%",
+    },
+    hunter: {
+      id: "hunter", pilotName: "喬伊 Joey", rarity: "S", element: "烈陽", elColor: "#e69c2e",
+      title: "金鑽機械師", portrait: "joey",
+      gunName: "廣域散射＋追蹤砲",
+      stuntName: "穿甲三段鑽",
+      stuntDesc: "吸收粉紅子彈發射高速貫穿巨鑽擊碎陣線",
+      ultName: "鑽機穿甲突擊",
+      ultDesc: "無敵鑽擊護體清彈並噴發 6 枚穿透鑽頭",
+      passive: "【S 級被動】每吸 3 顆粉彈齊發雙追蹤小鑽頭",
+    },
+    aegis: {
+      id: "aegis", pilotName: "艾爾莎 Elsa", rarity: "S", element: "寒霜", elColor: "#e05a8d",
+      title: "星冠女皇", portrait: "elsa",
+      gunName: "星光高密機砲",
+      stuntName: "狂熱穿透彈幕",
+      stuntDesc: "吸收粉紅子彈開啟 2.5 秒狂熱穿透連射",
+      ultName: "雙焰機槍狂掃",
+      ultDesc: "召喚雙側重機槍連續掃射 4.2 秒並消彈壓制",
+      passive: "【S 級被動】每吸 4 顆粉彈展開雙交叉副彈道",
+    },
+  };
 
   const SKINS = [
     {
@@ -250,7 +330,6 @@ window.StarfallContent = (() => {
     { id: "collection", name: "收藏" },
     { id: "feats", name: "特技" },
   ];
-
   // 108 成就系統（保留原本 12 個經典 ID，並完整擴充至 108 項真實可解鎖成就）
   const ACHIEVEMENTS = [
     // ── 戰鬥 Combat (20) ──
@@ -373,6 +452,5 @@ window.StarfallContent = (() => {
     { id: "ach_75",       cat: "feats", name: "黃金勳章牆",   pts: 350, desc: "解鎖任意 75 項成就" },
     { id: "ach_100",      cat: "feats", name: "百項傳奇達成", pts: 500, desc: "解鎖 100 項以上成就！" },
   ];
-
-  return { STORY_ARC, STORY_CHAPTERS, SKINS, SHOP_BUNDLES, ACHIEVEMENT_CATS, ACHIEVEMENTS };
+  return { STORY_ARC, STORY_CHAPTERS, STORY_STAR_CHESTS, PILOT_PROFILES, SKINS, SHOP_BUNDLES, ACHIEVEMENT_CATS, ACHIEVEMENTS };
 })();
