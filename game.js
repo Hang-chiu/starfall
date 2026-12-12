@@ -161,8 +161,8 @@ const Sound = {
     // musicScene = 「這個畫面該不該有音樂」的獨立開關層（大廳/機庫/結算＝0、戰鬥中＝1）。
     // 刻意獨立於 music.gain(duckMusic) 與 musicMain/musicBoss.gain(syncBossMusic)，三者各自排程不互搶；
     // 兩首曲子的 BufferSource 全程不停（beatAnchor 拍點時鐘要連續），大廳只是把這層拉到 0。
-    this.musicScene = this.ctx.createGain(); this.musicScene.gain.value = 0; this.musicScene.connect(this.master);
-    this._sceneOn = false;
+    this.musicScene = this.ctx.createGain(); this.musicScene.gain.value = 0.68; this.musicScene.connect(this.master);
+    this._sceneOn = 0.68;
     // Normally transparent; the red cannon's latch briefly cuts kick/bass weight
     // without stopping the shared soundtrack/firing clock or muffling warning SFX.
     this.counterBass = this.ctx.createBiquadFilter();
@@ -263,14 +263,15 @@ const Sound = {
   // 魔王戰只交叉淡化 musicMain/musicBoss 這層混音權重，跟 duckMusic() 操作的 music.gain（共用 duck 匯流排）
   // 完全分開，兩者不會互搶同一個 AudioParam 的排程。
   // 大廳/機庫/排行/結算靜音，進戰鬥（含教學）才淡入音樂。曲子本身不停，只切這層混音權重。
-  syncMusicScene(on) {
+  syncMusicScene(target) {
     if (!this.ctx || !this.musicScene) return;
-    if (this._sceneOn === on) return;
-    this._sceneOn = on;
+    const level = typeof target === "number" ? clamp(target, 0, 1) : (target ? 1 : 0);
+    if (this._sceneOn === level) return;
+    this._sceneOn = level;
     const t = this.ctx.currentTime, g = this.musicScene.gain;
     g.cancelScheduledValues(t);
     g.setValueAtTime(g.value, t);
-    g.linearRampToValueAtTime(on ? 1 : 0, t + (on ? 0.35 : 0.5));
+    g.linearRampToValueAtTime(level, t + 0.35);
   },
   syncBossMusic(active) {
     if (!this.ctx || !this.musicMain || !this.musicBoss) return;
@@ -763,18 +764,18 @@ const PLAYER_ENGINE_PORTS = Object.freeze({
   piercer: Object.freeze([-7, 7]), hunter: Object.freeze([0]), aegis: Object.freeze([0]),
 });
 const ENEMY_SPRITE_SCALE = Object.freeze({
-  grunt: 6.0, zigzag: 6.1, shooter: 6.0, tank: 6.35,
-  diver: 6.15, splitter: 6.05, shard: 7.5, fanwing: 6.75,
-  skimmer: 6.35, minelayer: 6.4, curver: 6.45, warden: 6.85,
+  grunt: 12.0, zigzag: 12.2, shooter: 12.0, tank: 12.7,
+  diver: 12.3, splitter: 12.1, shard: 11.5, fanwing: 13.5,
+  skimmer: 12.7, minelayer: 12.8, curver: 12.9, warden: 13.7,
 });
 const ENEMY_PLAYER_SHOT_HIT_SCALE = Object.freeze({
-  grunt: 2.0, zigzag: 2.0, shooter: 1.95, tank: 2.1,
-  diver: 1.8, splitter: 1.9, shard: 2.0, fanwing: 2.4,
-  skimmer: 1.85, minelayer: 2.05, curver: 2.35, warden: 2.25,
+  grunt: 3.2, zigzag: 3.2, shooter: 3.1, tank: 3.3,
+  diver: 2.9, splitter: 3.0, shard: 3.0, fanwing: 3.6,
+  skimmer: 3.0, minelayer: 3.2, curver: 3.5, warden: 3.4,
 });
 const BOSS_SPRITE_SIZE = Object.freeze([
-  Object.freeze([3.70, 3.30]), Object.freeze([3.88, 3.36]), Object.freeze([3.66, 3.42]),
-  Object.freeze([3.72, 3.36]), Object.freeze([3.62, 3.32]), Object.freeze([3.62, 3.30]),
+  Object.freeze([4.75, 4.25]), Object.freeze([4.95, 4.30]), Object.freeze([4.70, 4.38]),
+  Object.freeze([4.78, 4.30]), Object.freeze([4.65, 4.25]), Object.freeze([4.65, 4.22]),
 ]);
 const BOSS_CORE_OFFSET_Y = Object.freeze([0.32, 0.02, 0.08, 0.02, 0.0, 0.08]);
 const FLIGHT_BANK = Object.freeze({
@@ -2184,8 +2185,8 @@ function newPlayer(rookieRun) {
 // 綜合火力 → 外型階段：每升一階戰機外型明顯升級
 function shipTier() { return clamp(player.spread + Math.floor(player.rapid / 2) + Math.min(2, player.pierce + player.homing + player.side), 0, 4); }
 function wingmanTarget(w) {
-  const ox = (54 + (w.slot - 1) * 34) * scale;
-  const oy = (10 + (w.slot - 1) * 22) * scale;
+  const ox = (86 + (w.slot - 1) * 44) * scale;
+  const oy = (16 + (w.slot - 1) * 28) * scale;
   return {
     x: clamp(player.x + w.side * ox, 10 * scale, W - 10 * scale),
     y: clamp(player.y + oy, SAFE.top + 12 * scale, H - SAFE.bottom - 10 * scale),
@@ -2321,14 +2322,14 @@ function fireWeapon(accent = false) {
   const frenzy = (player.frenzyT || 0) > 0;
   for (let i = 0; i < ways; i++) {
     const a = start + stepA * i;
-    spawnBullet(player.x, player.y - 26 * scale, Math.cos(a) * speed, Math.sin(a) * speed,
+    spawnBullet(player.x, player.y - 48 * scale, Math.cos(a) * speed, Math.sin(a) * speed,
       frenzy ? { pierce: Math.max(player.pierce, 2), dmg: cancelDmg() * 1.22, tint: "#ff6ea8" } : undefined);
   }
   // 艾爾莎 S 級被動 / 狂熱交叉彈道
   if (frenzy) {
     for (const side of [-1, 1]) {
       const ca = -Math.PI / 2 + side * 0.28;
-      spawnBullet(player.x + side * 22 * scale, player.y - 16 * scale, Math.cos(ca) * speed * 1.05, Math.sin(ca) * speed * 1.05, {
+      spawnBullet(player.x + side * 36 * scale, player.y - 30 * scale, Math.cos(ca) * speed * 1.05, Math.sin(ca) * speed * 1.05, {
         pierce: 2, dmg: cancelDmg() * 0.9, tint: "#ff9ed0",
       });
     }
@@ -4404,8 +4405,11 @@ function update(dt) {
   G.time += dt;
   updateUiFx(dt);
   Sound.syncBossMusic(G.bossActive);   // G.bossActive 涵蓋魔王戰全程（含擊破後的過關抽卡畫面），不額外卡 G.state
-  // 只有實際在戰鬥的畫面才有音樂；大廳/機庫/排行/成就/結算/輸名一律靜音
-  Sound.syncMusicScene(G.state === "playing" || G.state === "paused" || G.state === "levelup" || G.state === "tutorial");
+  // 戰鬥中滿音量、大廳與各選單播放溫潤復古爵士背景音樂、暫停/結算柔聲陪伴
+  const musicVol = (G.state === "playing" || G.state === "tutorial" || G.state === "levelup") ? 1.0
+    : (G.state === "paused" || G.state === "gameover" || G.state === "enterscore") ? 0.35
+    : 0.68;
+  Sound.syncMusicScene(musicVol);
   updateStars(dt);
   updateMapTravel(dt);
   updateMapWeather(dt);
@@ -5739,7 +5743,7 @@ function drawPlayerShip(s, tier, hull, shipId, skinId) {
 
 function drawWingmen() {
   for (const w of wingmen) {
-    const s = scale * (w.slot === 1 ? 1.45 : 1.20);
+    const s = scale * (w.slot === 1 ? 2.4 : 1.95);
     const bob = Math.sin(w.phase + w.side) * 1.8 * scale;
     ctx.save();
     ctx.translate(w.x, w.y + bob);
@@ -5780,7 +5784,7 @@ function drawWingmen() {
 function drawPlayer() {
   const blink = player.invuln > 0 && Math.floor(player.invuln * 12) % 2 === 0;
   if (blink) return;
-  let s = scale * 2.0, glow = 6;
+  let s = scale * 4.0, glow = 6;
   if (player.evolveT > 0) { const k = player.evolveT / 0.7; s *= 1 + 0.18 * k; glow = 6 + 16 * k; }
   // 粉色發條吸收渦流環（鬆手／按住空白鍵張開）
   if (player.absorbing && G.state === "playing") {
@@ -5811,10 +5815,10 @@ function drawPlayer() {
   ctx.shadowColor = player.evolveT > 0 ? "#eab43d" : "rgba(246, 231, 193, 0.45)"; ctx.shadowBlur = glow;
   drawPlayerShip(s, player.tier, player.color, Meta.selected, Meta.equippedSkin);
   ctx.restore();
-  // 護盾環 (復古雙線墨環，圍繞 2 倍放大機體)
+  // 護盾環 (復古雙線墨環，圍繞 4 倍放大機體)
   if (player.shield > 0) {
     ctx.beginPath();
-    ctx.arc(player.x, player.y, player.r * 3.1, 0, TAU);
+    ctx.arc(player.x, player.y, player.r * 5.2, 0, TAU);
     ctx.strokeStyle = "rgba(30, 20, 14, 0.55)";
     ctx.lineWidth = 4 + player.shield;
     ctx.stroke();
@@ -5896,15 +5900,15 @@ function drawBullets() {
       if (player.muzzleAccent) {
         // 雙尖槍焰對準真正的切分音，靜音時也分得出這一發，範圍只限機鼻。
         for (const side of [-1, 1]) {
-          flashPath(player.x + side * 6.8 * scale, player.y - (44 + k * 6) * scale,
-            (3.6 + 3.6 * k) * scale, (7 + 12 * k) * scale);
+          flashPath(player.x + side * 11 * scale, player.y - (78 + k * 8) * scale,
+            (4.5 + 4.5 * k) * scale, (9 + 15 * k) * scale);
           inkFill("#a8dcd2");
         }
       } else {
-        flashPath(player.x, player.y - (42 + k * 5) * scale, (4.8 + 4.8 * k) * scale, (5 + 11 * k) * scale);
+        flashPath(player.x, player.y - (76 + k * 7) * scale, (6.0 + 6.0 * k) * scale, (6.5 + 14 * k) * scale);
         inkFill("#eab43d");
       }
-      pip(player.x, player.y - 45 * scale, 3.0 * scale, FX_PAPER);
+      pip(player.x, player.y - 80 * scale, 3.5 * scale, FX_PAPER);
     }
   }
   for (const b of bullets) {
@@ -6087,7 +6091,7 @@ function drawEnemies() {
     const spriteDrawn = drawEnemySprite(e);
     if (!spriteDrawn) {
     ctx.save();
-    ctx.scale(2, 2);
+    ctx.scale(4, 4);
     ctx.fillStyle = col;
     if (e.type === "grunt") {
       ctx.beginPath();
@@ -6196,29 +6200,29 @@ function drawEnemies() {
     if (spriteDrawn && e.type === "warden") {
       if ((e.shieldDownT || 0) <= 0) {
         ctx.strokeStyle = e.shieldHitT > 0 ? "#ffffff" : "#aaffbd";
-        ctx.lineWidth = 3.5 * scale; ctx.globalAlpha = 0.72 + 0.18 * Math.sin(e.t * 6);
-        ctx.beginPath(); ctx.arc(0, 0, e.r * 2.15, 0, TAU); ctx.stroke();
+        ctx.lineWidth = 4.2 * scale; ctx.globalAlpha = 0.72 + 0.18 * Math.sin(e.t * 6);
+        ctx.beginPath(); ctx.arc(0, 0, e.r * 3.8, 0, TAU); ctx.stroke();
         ctx.globalAlpha = 1;
       } else {
-        ctx.strokeStyle = "rgba(170,255,189,0.42)"; ctx.lineWidth = 2.4 * scale;
-        ctx.beginPath(); ctx.arc(0, 0, e.r * 2.08, -0.7, 0.7); ctx.stroke();
-        ctx.beginPath(); ctx.arc(0, 0, e.r * 2.08, Math.PI - 0.7, Math.PI + 0.7); ctx.stroke();
+        ctx.strokeStyle = "rgba(170,255,189,0.42)"; ctx.lineWidth = 3.0 * scale;
+        ctx.beginPath(); ctx.arc(0, 0, e.r * 3.65, -0.7, 0.7); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, e.r * 3.65, Math.PI - 0.7, Math.PI + 0.7); ctx.stroke();
       }
     }
     if (e.chargeT > 0 && e.chargeMax > 0) {
       const p = clamp(1 - e.chargeT / e.chargeMax, 0, 1);
-      ctx.strokeStyle = "#fff4c7"; ctx.lineWidth = (1.8 + p * 1.8) * scale;
+      ctx.strokeStyle = "#fff4c7"; ctx.lineWidth = (2.2 + p * 2.2) * scale;
       ctx.globalAlpha = 0.45 + p * 0.5;
-      ctx.beginPath(); ctx.arc(0, 0, e.r * (2.2 + 0.18 * p), -Math.PI / 2, -Math.PI / 2 + TAU * p); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, e.r * (3.9 + 0.25 * p), -Math.PI / 2, -Math.PI / 2 + TAU * p); ctx.stroke();
       ctx.fillStyle = "#ffffff"; ctx.globalAlpha = 0.45 + p * 0.55;
-      ctx.beginPath(); ctx.arc(0, 0, e.r * (0.18 + p * 0.18), 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, e.r * (0.24 + p * 0.24), 0, TAU); ctx.fill();
     }
     ctx.restore();
     const d = ENEMY_DEF[e.type];
     if (d && d.showHp && e.hp < e.maxhp) {
-      const hpHalfW = e.r * 1.65;
-      const hpTop = e.r * 2.35;
-      drawBar(e.x - hpHalfW, e.y - hpTop - 8 * scale, hpHalfW * 2, 4.5 * scale, e.hp / e.maxhp, e.color);
+      const hpHalfW = e.r * 2.5;
+      const hpTop = e.r * 4.2;
+      drawBar(e.x - hpHalfW, e.y - hpTop - 8 * scale, hpHalfW * 2, 5 * scale, e.hp / e.maxhp, e.color);
     }
   }
 }
@@ -7128,12 +7132,12 @@ function drawMenu() {
 
   // 中央戰機與雙僚機懸停演出（跟隨目前塗裝與特效光環）
   const shipX = left + w * (wide ? 0.48 : 0.50);
-  const shipY = contentTop + stageH * (wide ? 0.50 : 0.48) + Math.sin(G.time * 2.4) * 5 * u;
-  const shipScale = (wide ? 2.4 : 2.1) * u;
+  const shipY = contentTop + stageH * (wide ? 0.48 : 0.46) + Math.sin(G.time * 2.4) * 5 * u;
+  const shipScale = (wide ? 3.2 : 2.9) * u;
   for (const side of [-1, 1]) {
     ctx.save();
-    ctx.translate(shipX + side * 90 * u, shipY + 22 * u + Math.cos(G.time * 2.8 + side) * 4 * u);
-    drawPlayerShip(shipScale * 0.58, 2, Meta.shipDef().color, Meta.selected, Meta.equippedSkin);
+    ctx.translate(shipX + side * 108 * u, shipY + 26 * u + Math.cos(G.time * 2.8 + side) * 4 * u);
+    drawPlayerShip(shipScale * 0.56, 2, Meta.shipDef().color, Meta.selected, Meta.equippedSkin);
     ctx.restore();
   }
   ctx.save(); ctx.translate(shipX, shipY);
