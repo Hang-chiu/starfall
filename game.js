@@ -366,28 +366,40 @@ const Sound = {
     if (accent) this.slide(1320, 1650, 725, .060, "triangle", .105, this.weapon, pan);
     else this.slide(pitch, pitch * 1.25, 320, .093, "sine", .135, this.weapon, pan);
   },
-  impact(armored) {
-    if (!this.ctx || this.muted || this.ctx.currentTime - this.lastImpact < .09) return;
+  impact(armored, combo) {
+    if (!this.ctx || this.muted || this.ctx.currentTime - this.lastImpact < .045) return;
     this.lastImpact = this.ctx.currentTime;
-    if (armored) { // Hollow tin clank
-      this.tone(556, .090, "triangle", .092, this.weapon, 510);
-      this.tone(962, .065, "sine", .046, this.weapon, 850, 0, 0, .01);
-    } else { // Short woodblock knock, lower than the player's whistle.
-      this.slide(315, 442, 180, .065, "triangle", .11, this.weapon);
+    const p = 1 + Math.min(0.45, (combo || 0) * 0.025);
+    const pan = (this.impactStep = ((this.impactStep || 0) + 1)) % 2 ? .18 : -.18;
+    if (armored) { // Crisp brass-rivet clank + high metallic ping
+      this.tone(690 * Math.min(1.2, p), .09, "triangle", .20, this.sfx, 540, 0, pan);
+      this.tone(1240, .065, "sine", .12, this.sfx, 980, 0, -pan, .01);
+      this.noise(.035, .20, 4200, 1400, pan, this.sfx, "bandpass");
+    } else { // Punchy cartoon smack + spark transient
+      this.slide(260 * p, 480 * p, 125 * p, .075, "triangle", .22, this.sfx, pan);
+      this.noise(.032, .18, 3400, 1100, -pan, this.sfx, "bandpass");
     }
   },
-  explosion(big) {
+  explosion(big, combo) {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    if (big && now - this.lastBigPop < .105) return;
+    if (big && now - this.lastBigPop < .075) return;
     if (big) this.lastBigPop = now;
-    const pan = rand(-.33, .33);
-    this.slide(big ? 132 : 280, big ? 239 : 460, big ? 53 : 92, big ? .26 : .13,
-      "triangle", big ? .28 : .17, this.sfx, pan);
-    this.noise(big ? .19 : .09, big ? .23 : .115, 2300, 440, pan, this.sfx, "bandpass");
+    const pan = rand(-.32, .32);
+    // Deep sub-bass punch
+    this.slide(big ? 135 : 165, big ? 210 : 250, big ? 36 : 48, big ? .34 : .20,
+      "sine", big ? .44 : .30, this.sfx, pan);
+    // Crisp comic firecracker CRACK
+    this.noise(big ? .26 : .14, big ? .38 : .26, 3800, 320, pan, this.sfx, "bandpass");
+    // Metallic crunch body
+    this.slide(big ? 190 : 310, big ? 360 : 520, big ? 58 : 95, big ? .28 : .16,
+      "triangle", big ? .30 : .22, this.sfx, -pan);
+    // Escalating pentatonic kill-streak chime
+    const chimes = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66];
+    this.tone(chimes[(combo || 0) % chimes.length], big ? .22 : .15, "sine", big ? .16 : .12, this.sfx, 0, 0, pan * 0.5, .035);
     if (big) {
-      this.tone(620, .075, "sine", .08, this.sfx, 410, 0, -pan, .115);
-      this.duckMusic(.62, .29);
+      this.tone(620, .085, "sine", .10, this.sfx, 410, 0, -pan, .105);
+      this.duckMusic(.52, .32);
     }
   },
   hurt() {
@@ -661,6 +673,7 @@ const G = {
   pinkShotSeq: 0,
   pinkAbsorbed: 0,
   ultCutin: null,
+  hitStop: 0,
   score: 0,
   high: parseInt(load("starfall_highscore", "0"), 10) || 0,
   newRecord: false,
@@ -3078,10 +3091,11 @@ function triggerBossPhase(e, phaseNumber) {
 }
 const IMPACT_HOLD = 0.105;
 function markHullHit(e, oldHp) {
-  if (e.hp >= oldHp || (e.nextWhiteAt || 0) > G.time) return;
-  e.flash = IMPACT_HOLD;
-  // Even a continuous beam gets a full return-to-colour interval between pulses.
-  e.nextWhiteAt = G.time + (e.type === "boss" ? 0.36 : 0.30);
+  if (e.hp >= oldHp) return;
+  e.hitRecoilY = Math.max(e.hitRecoilY || 0, e.type === "boss" ? 3.5 * scale : 6.5 * scale);
+  if ((e.nextWhiteAt || 0) > G.time) return;
+  e.flash = 0.085;
+  e.nextWhiteAt = G.time + 0.065;
 }
 function stampDefeat(e) {
   // Gameplay removes the target immediately. Hold only its drawing for a few frames
@@ -3154,10 +3168,26 @@ function onEnemyDeath(e) {
   addScore(def.score);
   Meta.maxStat("maxScore", G.score);
   Ach.evaluate();
-  texts.push({ x: e.x, y: e.y, text: "+" + def.score * comboMult(), life: 0.7, max: 0.7, color: "#fff", vy: -50 });
-  explode(e.x, e.y, e.color, big ? 26 : 14, e.r);
-  Sound.explosion(big);
-  G.shake = Math.max(G.shake, big ? 8 : 4);
+  texts.push({ x: e.x, y: e.y - 10 * scale, text: "+" + def.score * comboMult(), life: 0.72, max: 0.72, color: "#fff", vy: -52 });
+  explode(e.x, e.y, e.color, big ? 30 : 18, e.r * (big ? 3.4 : 2.6));
+  if (particles.length < particleLimit()) {
+    particles.push({ fx: "shock", x: e.x, y: e.y, vx: 0, vy: 0, life: big ? 0.42 : 0.28, max: big ? 0.42 : 0.28, size: e.r * (big ? 4.4 : 3.2), color: big ? "#ff4d6d" : "#ffe066" });
+  }
+  if (big || (G.combo >= 4 && G.runKills % 2 === 0) || G.runKills % 3 === 0) {
+    texts.push({
+      x: e.x + rand(-14, 14) * scale, y: e.y - 24 * scale,
+      text: choice(big ? ["KABOOM!", "SMASH!", "WHAM!"] : ["POW!", "BAM!", "BLAM!"]),
+      comic: true, life: 0.56, max: 0.56, color: big ? "#ff7b54" : "#ffd34d", vy: -30,
+    });
+  }
+  Sound.explosion(big, G.combo);
+  G.shake = Math.max(G.shake, big ? 13 : 6.5);
+  if (big) {
+    G.flash = Math.max(G.flash, 0.22);
+    G.flashColor = "255,215,130";
+    G.hitStop = Math.max(G.hitStop || 0, 0.022);
+  }
+  Haptics.buzz?.(big ? 16 : 8);
   const forceDrop = !!def.guaranteedDrop || (big && Math.random() < 0.38);
   dropPowerup(e.x, e.y, forceDrop);
   // 分裂者：死亡時噴出兩片碎片向兩側散開
@@ -3212,15 +3242,20 @@ function bossDeath(e) {
   addScore(3000 + G.bossNum * 1000);
   Meta.maxStat("maxScore", G.score);
   Ach.evaluate();
-  texts.push({ x: e.x, y: e.y, text: "轟！", comic: true, life: 1.15, max: 1.15, color: "#ffdb54", vy: -22 });
+  texts.push({ x: e.x, y: e.y, text: "KABOOM!!", comic: true, life: 1.25, max: 1.25, color: "#ffdb54", vy: -22 });
+  G.hitStop = Math.max(G.hitStop || 0, 0.065);
+  G.flash = Math.max(G.flash, 0.65); G.flashColor = "255,228,150";
+  if (particles.length < particleLimit()) {
+    particles.push({ fx: "shock", x: e.x, y: e.y, vx: 0, vy: 0, life: 0.55, max: 0.55, size: e.r * 5.2, color: "#ffd34d" });
+  }
   // 連環爆炸（綁定當前局，重開後不會誤觸發）
   const sid = G.session;
   for (let i = 0; i < 18; i++) {
     setTimeout(() => {
       if (G.state !== "playing" || G.session !== sid) return;
-      explode(e.x + rand(-e.r, e.r), e.y + rand(-e.r, e.r), choice(["#ff3d6e", "#ffd34d", "#ff8c3c"]), 14, 20 * scale);
-      Sound.explosion(true);
-      G.shake = 14;
+      explode(e.x + rand(-e.r * 1.4, e.r * 1.4), e.y + rand(-e.r * 1.4, e.r * 1.4), choice(["#ff3d6e", "#ffd34d", "#ff8c3c"]), 16, 36 * scale);
+      Sound.explosion(true, G.combo + i);
+      G.shake = 16;
     }, i * 70);
   }
   for (let i = 0; i < 4; i++) dropPowerup(e.x + rand(-40, 40) * scale, e.y + rand(-20, 20) * scale, true);
@@ -3624,19 +3659,26 @@ function particleLimit() { return W <= 600 && DPR > 1 ? 280 : 420; }
 function explode(x, y, color, count, radius) {
   if (particles.length >= particleLimit()) return;
   const big = count >= 10;
-  // Central impact frame, a handful of smoke puffs, then flying ink strokes.
-  // Keep busy scenes clear of opaque debris.
-  const available = Math.min(big ? Math.ceil(count * 0.48) : count, particleLimit() - particles.length);
+  // 爆裂閃星 + 膨脹墨線衝擊波 + 卡通濃煙 + 飛散鐵片碎片 + 高速火星
+  const available = Math.min(big ? Math.ceil(count * 0.65) : count, particleLimit() - particles.length);
   for (let i = 0; i < available; i++) {
     const a = rand(0, TAU);
-    const fx = i === 0 ? "burst" : big && i <= 3 ? "puff" : "dash";
-    const sp = fx === "burst" ? 0 : fx === "puff" ? rand(35, 85) * scale : rand(120, 240) * scale;
-    const life = fx === "burst" ? (big ? 0.26 : 0.14) : fx === "puff" ? 0.42 : 0.23;
-    const size = fx === "burst" ? Math.max(5 * scale, radius * (big ? 1.12 : 0.88))
-      : fx === "puff" ? Math.max(3 * scale, radius * 0.35) : rand(1.2, 2.2) * scale;
+    let fx = "dash";
+    if (i === 0) fx = "burst";
+    else if (big && i === 1) fx = "shock";
+    else if (big && i <= 5) fx = "puff";
+    else if (i <= (big ? 9 : 3)) fx = "debris";
+    const sp = (fx === "burst" || fx === "shock") ? 0 : fx === "puff" ? rand(45, 110) * scale : fx === "debris" ? rand(95, 240) * scale : rand(150, 320) * scale;
+    const life = fx === "burst" ? (big ? 0.30 : 0.18) : fx === "shock" ? 0.34 : fx === "puff" ? 0.48 : fx === "debris" ? rand(0.32, 0.50) : 0.25;
+    const size = fx === "burst" ? Math.max(8 * scale, radius * (big ? 1.18 : 0.95))
+      : fx === "shock" ? Math.max(22 * scale, radius * 1.9)
+      : fx === "puff" ? Math.max(5 * scale, radius * 0.36)
+      : fx === "debris" ? rand(3.2, big ? 6.2 : 4.8) * scale
+      : rand(2.2, 3.8) * scale;
     particles.push({
       x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, fx, angle: a,
-      life, max: life, size, color,
+      spin: fx === "debris" ? rand(-14, 14) : 0,
+      life, max: life, size, color: fx === "dash" ? choice([color, "#ffe066", "#fff6cc"]) : color,
     });
   }
 }
@@ -3967,7 +4009,7 @@ function startGame(rookieOrOpts) {
   G.pendingStoryClear = false;
   G.state = "playing"; G.score = 0; G.newRecord = false;
   G.combo = 0; G.comboTimer = 0; G.bombs = Math.min(3, 1 + Meta.perkLevel("start_bomb")); G.bossNum = 0;
-  G.shake = 0; G.flash = 0; G.banner = null; G.time = 0;
+  G.shake = 0; G.flash = 0; G.hitStop = 0; G.banner = null; G.time = 0;
   G.maxCombo = 0; G.bombsUsed = 0; G.hitThisWave = false;
   G.draft = null; G.pendingDraft = false; G.draftDelay = 0; G.upgrades = 0; G.starsEarned = 0; G.pointsEarned = 0;
   G.runKills = 0; G.runBosses = 0; G.runFlawless = 0;
@@ -4444,6 +4486,10 @@ function update(dt) {
   }
   if (G.state === "tutorial") { updateTutorial(dt); updatePlayerBank(dt); return; }
   if (G.state !== "playing") return;
+  if (G.hitStop > 0) {
+    G.hitStop = Math.max(0, G.hitStop - dt);
+    return;
+  }
 
   // 擊殺連擊衰減（只餵計分乘數）
   if (G.comboTimer > 0) { G.comboTimer -= dt; if (G.comboTimer <= 0) G.combo = 0; }
@@ -5341,9 +5387,24 @@ function registerShotImpact(b, e) {
   const oldHp = e.hp;
   damageEnemy(e, b.dmg);
   if (e.hp >= oldHp || e.dead || (e.nextHitFx || 0) > G.time) return;
-  e.nextHitFx = G.time + 0.09;
-  explode(b.x, b.y, "#ffdb64", 3, 9 * scale);
-  Sound.impact?.(e.type === "boss" || e.type === "warden");
+  e.nextHitFx = G.time + 0.045;
+  // 彈著漫畫衝擊閃星 ＋ 飛濺火花 ＋ 浮動傷害數字 ＋ 微震手感
+  if (particles.length < particleLimit()) {
+    particles.push({ fx: "burst", x: b.x, y: b.y, vx: 0, vy: 0, life: 0.13, max: 0.13, size: 15 * scale, color: "#ffe066" });
+    for (let i = 0; i < 5 && particles.length < particleLimit(); i++) {
+      const a = rand(0, TAU), sp = rand(140, 290) * scale;
+      particles.push({ fx: "dash", x: b.x, y: b.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, angle: a, life: 0.16, max: 0.16, size: rand(2.5, 4.0) * scale, color: i % 2 ? "#fff4c4" : "#ff9b42" });
+    }
+  }
+  const dmgNum = Math.max(1, Math.round(b.dmg));
+  if ((e.nextDmgNum || 0) <= G.time) {
+    e.nextDmgNum = G.time + 0.11;
+    texts.push({ x: b.x + rand(-10, 10) * scale, y: b.y - 6 * scale, text: String(dmgNum), life: 0.38, max: 0.38, color: dmgNum >= 5 ? "#ffaa44" : "#fff6d6", vy: -42 });
+  }
+  G.shake = Math.max(G.shake, e.type === "boss" ? 2.4 : 1.6);
+  const armored = e.type === "boss" || e.type === "warden";
+  Sound.impact?.(armored, G.combo);
+  if (armored) Haptics.buzz?.(3);
 }
 function collisions() {
   // 玩家子彈 vs 敵彈（消彈：子彈本身不消耗，可繼續往前打敵人；無敵時間內不判定，避免無傷期間洗連段/分數）
@@ -6080,10 +6141,16 @@ function drawEnemySprite(e, stamp = false) {
   ctx.translate(boil.dx * 0.45, boil.dy * 0.45);
   ctx.rotate(boil.rot * 0.65);
   if (e.type === "skimmer") ctx.rotate(Number.isFinite(e.heading) ? e.heading : (e.vx < 0 ? Math.PI / 2 : -Math.PI / 2));
+  if (e.hitRecoilY > 0.1) {
+    ctx.translate(0, -e.hitRecoilY);
+    e.hitRecoilY *= 0.82;
+  } else {
+    e.hitRecoilY = 0;
+  }
   // A two-frame squash on contact; the collision circle stays in world space.
   if (e.flash > 0) {
     const squash = Math.min(1, e.flash / 0.08);
-    ctx.scale(1 + squash * 0.10, 1 - squash * 0.09);
+    ctx.scale(1 + squash * 0.18, 1 - squash * 0.15);
   }
   // 1930s敵機圖集每格皆為 320×320 正方格、機首統一朝下；以 1:1 比例繪製避免拉伸。
   drawHullCel("enemy", index, e.r * sizeMul, e.r * sizeMul, e.flash, stamp);
@@ -6363,9 +6430,15 @@ function drawBossSprite(e, stamp = false) {
   if (e.entering) {
     ctx.scale(e.enterSX || 1, e.enterSY || 1);
   }
+  if (e.hitRecoilY > 0.1) {
+    ctx.translate(0, -e.hitRecoilY);
+    e.hitRecoilY *= 0.82;
+  } else {
+    e.hitRecoilY = 0;
+  }
   if (e.flash > 0) {
     const squash = Math.min(1, e.flash / 0.08);
-    ctx.scale(1 + squash * 0.035, 1 - squash * 0.035);
+    ctx.scale(1 + squash * 0.06, 1 - squash * 0.06);
   }
   drawHullCel("boss", e.kind, e.r * size[0], e.r * size[1], e.flash, stamp);
   ctx.restore();
@@ -6666,6 +6739,16 @@ function drawParticles() {
       ctx.beginPath(); ctx.arc(p.x,p.y,r,0,TAU);
       ctx.lineWidth = (3 + 9 * remaining) * scale; ctx.strokeStyle = FX_INK; ctx.stroke();
       ctx.lineWidth = (1 + 6 * remaining) * scale; ctx.strokeStyle = p.color; ctx.stroke();
+    } else if (p.fx === "debris") {
+      const s = p.size * (0.45 + 0.55 * remaining);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate((p.angle || 0) + age * (p.spin || 8));
+      ctx.fillStyle = p.color; ctx.strokeStyle = FX_INK; ctx.lineWidth = 1.6 * scale;
+      ctx.beginPath();
+      ctx.moveTo(-s, -s * 0.45); ctx.lineTo(s * 0.7, -s * 0.8); ctx.lineTo(s, s * 0.55); ctx.lineTo(-s * 0.4, s * 0.9);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
     } else {
       // Exhaust bubbles and the short-lived confetti emitted on upgrades.
       const r = p.size * (0.2 + remaining * 0.8);
