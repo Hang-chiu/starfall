@@ -1,7 +1,7 @@
 // 每次改動正式素材或遊戲腳本時遞增版號。完整快取完成後才安裝，不中斷現有遊戲。
 const SCOPE = self.registration.scope;
 const PREFIX = "starfall-mobile-" + encodeURIComponent(new URL(SCOPE).pathname) + "-";
-const CACHE = PREFIX + "v43-7195a9244e92a37589c85e5b";
+const CACHE = PREFIX + "v44-f27d7bb3bf7e5c1fd4da6c60";
 const FILES = [
   "index.html", "content-data.js", "game.js", "app-shell.js", "toon-score.js", "manifest.webmanifest",
   "art/comic/cover.webp", "art/comic/orbit.webp", "art/comic/ice.webp",
@@ -12,12 +12,17 @@ const FILES = [
 ];
 const URLS = new Set(FILES.map(file => new URL(file, SCOPE).href));
 const ENTRY = new URL("index.html", SCOPE).href;
+const NETWORK_FIRST_URLS = new Set(
+  ["index.html", "content-data.js", "game.js", "app-shell.js", "toon-score.js", "manifest.webmanifest"]
+    .map(file => new URL(file, SCOPE).href)
+);
 
 self.addEventListener("install", event => {
-  // 不呼叫 skipWaiting：同時開著的舊分頁會繼續使用同一組程式與素材。
-  event.waitUntil(caches.open(CACHE).then(cache =>
-    cache.addAll([...URLS].map(url => new Request(url, {cache: "reload"})))
-  ));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll([...URLS].map(url => new Request(url, { cache: "reload" })));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", event => {
@@ -55,6 +60,16 @@ self.addEventListener("fetch", event => {
   if (!key) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    return await cache.match(key) || fetch(request);
+    if (key === ENTRY || NETWORK_FIRST_URLS.has(key)) {
+      try {
+        const res = await fetch(key, { cache: "no-store" });
+        if (res && res.ok) {
+          cache.put(key, res.clone());
+          return res;
+        }
+      } catch (_) {}
+      return (await cache.match(key)) || fetch(request);
+    }
+    return (await cache.match(key)) || fetch(request);
   })());
 });

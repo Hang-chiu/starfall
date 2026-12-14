@@ -74,8 +74,11 @@
     }
   }
   if (canCache) window.addEventListener("load", async () => {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
     try {
       reg = await navigator.serviceWorker.register("./sw.js", {updateViaCache: "none"});
+      reg.update().catch(() => {});
       function track(worker) {
         if (!worker) return;
         worker.addEventListener("statechange", () => {
@@ -85,7 +88,13 @@
         });
       }
       track(reg.installing); reg.addEventListener("updatefound", () => track(reg.installing));
-      navigator.serviceWorker.addEventListener("controllerchange", confirmReady);
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        confirmReady();
+        if (hadController && !reloaded) {
+          reloaded = true;
+          location.reload();
+        }
+      });
       navigator.serviceWorker.ready.then(confirmReady);
       paint();
     } catch (_) { offline = "unavailable"; paint(); }
