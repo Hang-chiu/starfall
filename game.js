@@ -2849,6 +2849,59 @@ function drawAtlasCell(key, index, drawW, drawH, white = false, dark = false, sk
   ctx.drawImage(img, sx, sy, sw, sh, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
   return true;
 }
+// ── 3D 飛行立體感：高度投影地面黑影 ＋ 動態受光立體高光 ＋ 螺旋槳殘影 ─────────────
+function drawAircraftShadow(key, index, drawW, drawH, bank, altPx, rot = 0) {
+  const rollSquash = Math.max(0.55, 1 - Math.abs(bank || 0) * 0.42);
+  ctx.save();
+  ctx.translate(altPx * 0.62, altPx);
+  ctx.rotate(rot);
+  ctx.scale(rollSquash * 0.74, 0.74);
+  ctx.globalAlpha = 0.28;
+  const drawn = spriteAtlasReady(key) && drawAtlasCell(key, index, drawW, drawH, false, true);
+  if (!drawn) {
+    ctx.fillStyle = INK;
+    ctx.beginPath(); ctx.ellipse(0, 0, drawW * 0.34, drawH * 0.28, 0, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+function draw3DFuselageSheen(w, h, bank, facingUp) {
+  const b = clamp(bank || 0, -0.5, 0.5);
+  const sign = facingUp ? -1 : 1;
+  ctx.save();
+  // 滾轉反側暗面陰影，塑造機翼厚實弧度
+  ctx.globalAlpha = 0.16 + Math.abs(b) * 0.22;
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.ellipse((b >= 0 ? -1 : 1) * w * 0.16, -sign * h * 0.04, w * 0.16, h * 0.30, 0, 0, TAU);
+  ctx.fill();
+  // 迎光面暖白機身高光帶（隨傾斜側移）
+  ctx.globalAlpha = 0.22;
+  ctx.fillStyle = "#fff9e4";
+  ctx.beginPath();
+  ctx.ellipse(-w * 0.04 + b * w * 0.22, sign * h * 0.06, w * 0.075, h * 0.28, b * 0.4, 0, TAU);
+  ctx.fill();
+  // 座艙玻璃立體反光亮點
+  ctx.globalAlpha = 0.36;
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.ellipse(-w * 0.02 + b * w * 0.12, sign * h * 0.14, w * 0.036, h * 0.068, -0.25, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+function drawPropellerBlur(x, y, span, t) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = 0.30;
+  ctx.fillStyle = "#fbf0d2";
+  ctx.beginPath(); ctx.ellipse(0, 0, span, span * 0.22, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1, span * 0.10);
+  ctx.globalAlpha = 0.50;
+  const blade = Math.sin(t * 42);
+  ctx.beginPath();
+  ctx.moveTo(-span * Math.abs(blade), 0); ctx.lineTo(span * Math.abs(blade), 0);
+  ctx.stroke();
+  ctx.restore();
+}
 function drawSkinAura(x, y, s, skinId, t) {
   const def = Meta.skinDef(skinId);
   if (!def || !def.aura) return;
@@ -3690,6 +3743,16 @@ function thrustParticle() {
     fx: "exhaust", life: 0.24, max: 0.24, size: rand(2, 3.8) * scale,
     color: choice(THRUST_COLORS), glow: true,
   });
+  // 大角度側滾時從壓低翼尖飄出翼尖凝結尾流
+  if (Math.abs(player.bank || 0) > 0.13 && Math.random() < 0.65 && particles.length < particleLimit()) {
+    const side = player.bank > 0 ? 1 : -1;
+    particles.push({
+      x: player.x + side * 22 * scale, y: player.y + 8 * scale,
+      vx: -player.bank * 40 * scale, vy: rand(130, 175) * scale,
+      fx: "exhaust", life: 0.20, max: 0.20, size: rand(1.6, 2.6) * scale,
+      color: "rgba(251, 240, 210, 0.72)",
+    });
+  }
 }
 
 // ---------- 輸入：觸控 ----------
@@ -5702,7 +5765,10 @@ function drawPlayerAtlasShip(s, tier, shipId, hull, skinId) {
 
   ctx.save();
   ctx.shadowBlur = 0;
-  drawAtlasCell("player", index, 62 * s * visualScale, 62 * s * visualScale, false, false, skinId || Meta.equippedSkin);
+  const dw = 62 * s * visualScale, dh = 62 * s * visualScale;
+  drawAtlasCell("player", index, dw, dh, false, false, skinId || Meta.equippedSkin);
+  draw3DFuselageSheen(dw, dh, player ? player.bank : 0, true);
+  drawPropellerBlur(0, -dh * 0.37, dw * 0.24, G.time);
   ctx.restore();
 
   // Inked wing rivets, wing stripes and a brass cockpit surround mark each tier.
@@ -5816,10 +5882,15 @@ function drawPlayerShip(s, tier, hull, shipId, skinId) {
 function drawWingmen() {
   for (const w of wingmen) {
     const s = scale * (w.slot === 1 ? 0.95 : 0.78);
-    const bob = Math.sin(w.phase + w.side) * 1.8 * scale;
+    const bob = Math.sin(w.phase + w.side) * 2.2 * scale;
+    const bank = w.bank || 0;
+    const pIdx = Object.prototype.hasOwnProperty.call(PLAYER_SPRITE_INDEX, Meta.selected) ? PLAYER_SPRITE_INDEX[Meta.selected] : 0;
+    const ws = s * 0.72 * (1 + Math.min(2, player.tier) * 0.045) * 62;
     ctx.save();
     ctx.translate(w.x, w.y + bob);
-    ctx.rotate(w.bank || 0);
+    drawAircraftShadow("player", pIdx, ws, ws, bank, 22 * scale, bank * 0.62);
+    ctx.rotate(bank * 0.62);
+    ctx.scale(1 - Math.abs(bank) * 0.40, 1);
     ctx.shadowBlur = 0;
     const rasterWingman = drawPlayerAtlasShip(s * 0.72, Math.min(2, player.tier), Meta.selected, player.color);
     if (!rasterWingman) {
@@ -5856,6 +5927,7 @@ function drawWingmen() {
 function drawPlayer() {
   const blink = player.invuln > 0 && Math.floor(player.invuln * 12) % 2 === 0;
   if (blink) return;
+  const altBob = Math.sin(G.time * 3.2);
   let s = scale * 1.33, glow = 6;
   if (player.evolveT > 0) { const k = player.evolveT / 0.7; s *= 1 + 0.18 * k; glow = 6 + 16 * k; }
   // 粉色發條吸收渦流環（鬆手／按住空白鍵張開）
@@ -5879,9 +5951,16 @@ function drawPlayer() {
     ctx.restore();
   }
   drawWingmen();
+  const bank = player.bank || 0;
+  const visScale = 1 + player.tier * 0.045;
+  const pIdx = Object.prototype.hasOwnProperty.call(PLAYER_SPRITE_INDEX, Meta.selected) ? PLAYER_SPRITE_INDEX[Meta.selected] : 0;
   ctx.save();
-  ctx.translate(player.x, player.y);
-  ctx.rotate(player.bank || 0);
+  ctx.translate(player.x, player.y + altBob * 2.2 * scale);
+  // 高空地面投影黑影（立刻拉出戰機與地面的懸浮立體高度差）
+  drawAircraftShadow("player", pIdx, 62 * s * visScale, 62 * s * visScale, bank, (28 + altBob * 4) * scale, bank * 0.62);
+  // 3D 橫滾透視壓縮：轉彎時單側機翼朝鏡頭立起、視覺寬度立體縮窄
+  ctx.rotate(bank * 0.62);
+  ctx.scale((1 - Math.abs(bank) * 0.44) * (1 + altBob * 0.03), 1 + altBob * 0.03);
   if (G.heroIntro) ctx.scale(player.introSX || 1, player.introSY || 1);
   drawSkinAura(0, 0, s, Meta.equippedSkin, G.time);
   ctx.shadowColor = player.evolveT > 0 ? "#eab43d" : "rgba(246, 231, 193, 0.45)"; ctx.shadowBlur = glow;
@@ -6152,8 +6231,15 @@ function drawEnemySprite(e, stamp = false) {
     const squash = Math.min(1, e.flash / 0.08);
     ctx.scale(1 + squash * 0.18, 1 - squash * 0.15);
   }
-  // 1930s敵機圖集每格皆為 320×320 正方格、機首統一朝下；以 1:1 比例繪製避免拉伸。
-  drawHullCel("enemy", index, e.r * sizeMul, e.r * sizeMul, e.flash, stamp);
+  // 1930s敵機圖集每格皆為 320×320 正方格、機首統一朝下；以 1:1 比例繪製並疊加 3D 光影。
+  const dw = e.r * sizeMul;
+  drawHullCel("enemy", index, dw, dw, e.flash, stamp);
+  if (!stamp && e.flash <= 0) {
+    draw3DFuselageSheen(dw, dw, -(e.bank || 0), false);
+    if (e.type !== "splitter" && e.type !== "shard") {
+      drawPropellerBlur(0, dw * 0.36, dw * 0.22, G.time + index);
+    }
+  }
   ctx.restore();
   return true;
 }
@@ -6161,9 +6247,19 @@ function drawEnemySprite(e, stamp = false) {
 function drawEnemies() {
   for (const e of enemies) {
     if (e.type === "boss") { drawBoss(e); continue; }
+    const altBob = Math.sin(G.time * 2.8 + e.r + (e.t || 0));
+    const bank = e.bank || 0;
+    const eIdx = ENEMY_SPRITE_INDEX[e.type];
+    const sizeMul = ENEMY_SPRITE_SCALE[e.type] || 4.0;
+    const rot = e.type === "skimmer" ? (Number.isFinite(e.heading) ? e.heading : 0) : -bank * 0.62;
     ctx.save();
-    ctx.translate(e.x, e.y);
-    if (e.type !== "skimmer") ctx.rotate(-(e.bank || 0));
+    ctx.translate(e.x, e.y + altBob * 2.0 * scale);
+    // 敵機投影在雲層／地面的立體黑影
+    drawAircraftShadow("enemy", eIdx == null ? 0 : eIdx, e.r * sizeMul, e.r * sizeMul, bank, (24 + altBob * 3.5) * scale, rot);
+    if (e.type !== "skimmer") {
+      ctx.rotate(-bank * 0.62);
+      ctx.scale((1 - Math.abs(bank) * 0.44) * (1 + altBob * 0.03), 1 + altBob * 0.03);
+    }
     const col = e.flash > 0 || e.shieldHitT > 0 ? "#ffffff" : e.color;
     ctx.shadowColor = e.color; ctx.shadowBlur = 10;
     const spriteDrawn = drawEnemySprite(e);
@@ -6441,6 +6537,9 @@ function drawBossSprite(e, stamp = false) {
     ctx.scale(1 + squash * 0.06, 1 - squash * 0.06);
   }
   drawHullCel("boss", e.kind, e.r * size[0], e.r * size[1], e.flash, stamp);
+  if (!stamp && e.flash <= 0) {
+    draw3DFuselageSheen(e.r * size[0], e.r * size[1], -(e.bank || 0), false);
+  }
   ctx.restore();
   return true;
 }
@@ -6558,9 +6657,13 @@ function drawBoss(e) {
     ctx.restore();
   }
   drawBossPhaseArmor(e);
+  const bSize = BOSS_SPRITE_SIZE[e.kind] || BOSS_SPRITE_SIZE[0];
+  const bossBob = Math.sin(G.time * 1.9);
   ctx.save();
-  ctx.translate(e.x, e.y);
-  ctx.rotate(-(e.bank || 0));
+  ctx.translate(e.x, e.y + bossBob * 2.5 * scale);
+  drawAircraftShadow("boss", e.kind, e.r * bSize[0], e.r * bSize[1], e.bank || 0, (38 + bossBob * 4) * scale, -(e.bank || 0) * 0.55);
+  ctx.rotate(-(e.bank || 0) * 0.55);
+  ctx.scale(1 - Math.abs(e.bank || 0) * 0.30, 1);
   const col = e.flash > 0 ? "#fbf0d2" : e.color;
   ctx.shadowColor = "rgba(30, 20, 14, 0.45)"; ctx.shadowBlur = 8;
   const spriteDrawn = drawBossSprite(e);
