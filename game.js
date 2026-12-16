@@ -2849,14 +2849,14 @@ function drawAtlasCell(key, index, drawW, drawH, white = false, dark = false, sk
   ctx.drawImage(img, sx, sy, sw, sh, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
   return true;
 }
-// ── 3D 飛行立體感：高度投影地面黑影 ＋ 動態受光立體高光 ＋ 螺旋槳殘影 ─────────────
+// ── 3D 飛行立體感：高度投影地面黑影 ＋ 外輪廓反差光暈 ＋ 動態受光金屬光澤 ＋ 螺旋槳殘影 ─────────────
 function drawAircraftShadow(key, index, drawW, drawH, bank, altPx, rot = 0) {
   const rollSquash = Math.max(0.55, 1 - Math.abs(bank || 0) * 0.42);
   ctx.save();
   ctx.translate(altPx * 0.62, altPx);
   ctx.rotate(rot);
   ctx.scale(rollSquash * 0.74, 0.74);
-  ctx.globalAlpha = 0.28;
+  ctx.globalAlpha = 0.38;
   const drawn = spriteAtlasReady(key) && drawAtlasCell(key, index, drawW, drawH, false, true);
   if (!drawn) {
     ctx.fillStyle = INK;
@@ -2864,27 +2864,90 @@ function drawAircraftShadow(key, index, drawW, drawH, bank, altPx, rot = 0) {
   }
   ctx.restore();
 }
-function draw3DFuselageSheen(w, h, bank, facingUp) {
+function drawAircraftRimHalo(key, index, drawW, drawH, facingUp, glowColor) {
+  const r = Math.max(drawW, drawH) * 0.56;
+  ctx.save();
+  const grad = ctx.createRadialGradient(0, 0, r * 0.14, 0, 0, r);
+  grad.addColorStop(0, glowColor);
+  grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.fill();
+  if (spriteAtlasReady(key)) {
+    ctx.globalAlpha = 0.72;
+    drawAtlasCell(key, index, drawW * 1.055, drawH * 1.055, false, true);
+    ctx.save();
+    ctx.translate(-drawW * 0.022, (facingUp ? -1 : 1) * drawH * 0.026);
+    ctx.globalAlpha = facingUp ? 0.58 : 0.44;
+    drawAtlasCell(key, index, drawW * 1.025, drawH * 1.025, true, false);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function draw3DFuselageSheen(w, h, bank, facingUp, glintPhase = 0) {
   const b = clamp(bank || 0, -0.5, 0.5);
   const sign = facingUp ? -1 : 1;
   ctx.save();
-  // 滾轉反側暗面陰影，塑造機翼厚實弧度
-  ctx.globalAlpha = 0.16 + Math.abs(b) * 0.22;
+  // 滾轉反側暗面陰影，強化機翼厚實弧度與反差
+  ctx.globalAlpha = 0.24 + Math.abs(b) * 0.26;
   ctx.fillStyle = INK;
   ctx.beginPath();
   ctx.ellipse((b >= 0 ? -1 : 1) * w * 0.16, -sign * h * 0.04, w * 0.16, h * 0.30, 0, 0, TAU);
   ctx.fill();
-  // 迎光面暖白機身高光帶（隨傾斜側移）
-  ctx.globalAlpha = 0.22;
-  ctx.fillStyle = "#fff9e4";
+
+  // 加法混色金屬／琺瑯漆光澤：讓機身迎光面、翼前緣、掃光與玻璃反光真正跳出背景
+  ctx.globalCompositeOperation = "lighter";
+
+  // 寬暖白漆面高光帶（隨傾斜側移）
+  ctx.globalAlpha = 0.34;
+  ctx.fillStyle = "#fff8dc";
   ctx.beginPath();
-  ctx.ellipse(-w * 0.04 + b * w * 0.22, sign * h * 0.06, w * 0.075, h * 0.28, b * 0.4, 0, TAU);
+  ctx.ellipse(-w * 0.035 + b * w * 0.22, sign * h * 0.05, w * 0.085, h * 0.28, b * 0.4, 0, TAU);
   ctx.fill();
-  // 座艙玻璃立體反光亮點
-  ctx.globalAlpha = 0.36;
+
+  // 機身中軸銳利鏡面反光脊線
+  ctx.globalAlpha = 0.68;
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
-  ctx.ellipse(-w * 0.02 + b * w * 0.12, sign * h * 0.14, w * 0.036, h * 0.068, -0.25, 0, TAU);
+  ctx.ellipse(-w * 0.02 + b * w * 0.18, sign * h * 0.07, w * 0.032, h * 0.23, b * 0.35, 0, TAU);
+  ctx.fill();
+
+  // 雙翼前緣亮白勾邊高光，拉開機翼與背景雲海／地形邊界
+  ctx.strokeStyle = "#fffdf2";
+  ctx.lineWidth = Math.max(1.4, w * 0.026);
+  ctx.lineCap = "round";
+  ctx.globalAlpha = 0.62;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * w * 0.08, sign * h * 0.11);
+    ctx.quadraticCurveTo(side * w * 0.24, sign * h * 0.03, side * w * 0.38, -sign * h * 0.07);
+    ctx.stroke();
+  }
+
+  // 週期性金屬斜向掃光，保持動態反光質感
+  const glintT = (G.time * 0.85 + glintPhase) % 2.6;
+  if (glintT < 0.7) {
+    const p = glintT / 0.7;
+    ctx.save();
+    ctx.globalAlpha = Math.sin(p * Math.PI) * 0.42;
+    ctx.fillStyle = "#fffef5";
+    ctx.rotate(-0.42);
+    ctx.beginPath();
+    ctx.ellipse((p - 0.5) * w * 0.48, 0, w * 0.042, h * 0.24, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 座艙玻璃高光雙反射（主亮帶 ＋ 針尖高光）
+  ctx.fillStyle = "#ffffff";
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath();
+  ctx.ellipse(-w * 0.02 + b * w * 0.12, sign * h * 0.14, w * 0.038, h * 0.072, -0.25, 0, TAU);
+  ctx.fill();
+  ctx.globalAlpha = 0.90;
+  ctx.beginPath();
+  ctx.arc(w * 0.02 + b * w * 0.10, sign * h * 0.18, Math.max(1.2, w * 0.018), 0, TAU);
   ctx.fill();
   ctx.restore();
 }
@@ -5567,6 +5630,10 @@ function render() {
   drawMapLayer();
   drawStars();
   drawMapMotion();
+  if (G.state === "playing" || G.state === "paused" || G.state === "levelup" || G.state === "tutorial") {
+    ctx.fillStyle = "rgba(12, 16, 26, 0.22)";
+    ctx.fillRect(0, 0, W, H);
+  }
 
   // 世界 (含震動)
   ctx.save();
@@ -5766,8 +5833,9 @@ function drawPlayerAtlasShip(s, tier, shipId, hull, skinId) {
   ctx.save();
   ctx.shadowBlur = 0;
   const dw = 62 * s * visualScale, dh = 62 * s * visualScale;
+  drawAircraftRimHalo("player", index, dw, dh, true, "rgba(255, 240, 178, 0.36)");
   drawAtlasCell("player", index, dw, dh, false, false, skinId || Meta.equippedSkin);
-  draw3DFuselageSheen(dw, dh, player ? player.bank : 0, true);
+  draw3DFuselageSheen(dw, dh, player ? player.bank : 0, true, 0);
   drawPropellerBlur(0, -dh * 0.37, dw * 0.24, G.time);
   ctx.restore();
 
@@ -6233,9 +6301,12 @@ function drawEnemySprite(e, stamp = false) {
   }
   // 1930s敵機圖集每格皆為 320×320 正方格、機首統一朝下；以 1:1 比例繪製並疊加 3D 光影。
   const dw = e.r * sizeMul;
+  if (!stamp && e.flash <= 0) {
+    drawAircraftRimHalo("enemy", index, dw, dw, false, "rgba(255, 108, 72, 0.28)");
+  }
   drawHullCel("enemy", index, dw, dw, e.flash, stamp);
   if (!stamp && e.flash <= 0) {
-    draw3DFuselageSheen(dw, dw, -(e.bank || 0), false);
+    draw3DFuselageSheen(dw, dw, -(e.bank || 0), false, index * 0.55);
     if (e.type !== "splitter" && e.type !== "shard") {
       drawPropellerBlur(0, dw * 0.36, dw * 0.22, G.time + index);
     }
@@ -6536,9 +6607,12 @@ function drawBossSprite(e, stamp = false) {
     const squash = Math.min(1, e.flash / 0.08);
     ctx.scale(1 + squash * 0.06, 1 - squash * 0.06);
   }
+  if (!stamp && e.flash <= 0) {
+    drawAircraftRimHalo("boss", e.kind, e.r * size[0], e.r * size[1], false, "rgba(255, 92, 64, 0.34)");
+  }
   drawHullCel("boss", e.kind, e.r * size[0], e.r * size[1], e.flash, stamp);
   if (!stamp && e.flash <= 0) {
-    draw3DFuselageSheen(e.r * size[0], e.r * size[1], -(e.bank || 0), false);
+    draw3DFuselageSheen(e.r * size[0], e.r * size[1], -(e.bank || 0), false, e.kind * 0.7);
   }
   ctx.restore();
   return true;
