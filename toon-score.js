@@ -1,76 +1,78 @@
-// Starfall / original 1930s Cuphead-inspired hot jazz & big-band swing score.
-// Zero audio files or network requests. Both arrangements loop seamlessly at 64 beats (130 BPM).
+// Starfall / "Skybound Aces" (main) & "Iron Dreadnought" (boss) — original melodic synth/acoustic score.
+// Zero audio files or network requests. Both arrangements loop seamlessly at 64 beats.
 window.StarfallScore = (() => {
   "use strict";
-  const rate = 26000, tau = 2 * Math.PI, size = 2048, mask = size - 1;
-  const sine = new Float32Array(size), saw = new Float32Array(size), hollow = new Float32Array(size);
+  const rate = 32000, tau = 2 * Math.PI, size = 2048, mask = size - 1;
+  const sine = new Float32Array(size);
+  const tri = new Float32Array(size);
+  const warm = new Float32Array(size);
+  const bright = new Float32Array(size);
+
   for (let i = 0; i < size; i++) {
-    const angle = tau * i / size;
-    sine[i] = Math.sin(angle);
-    // Band-limited harmonic tables keep brass and reed warm without digital harshness on mobile speakers.
-    for (let h = 1; h <= 12; h++) {
-      saw[i] += 0.56 * Math.sin(angle * h) / h;
-      if (h & 1) hollow[i] += 0.85 * Math.sin(angle * h) / h;
+    const a = tau * i / size;
+    sine[i] = Math.sin(a);
+    // Warm fundamental + gentle low harmonics for piano, French horns & electric/acoustic bass.
+    warm[i] = 0.72 * Math.sin(a) + 0.28 * Math.sin(a * 2) + 0.11 * Math.sin(a * 3) + 0.04 * Math.sin(a * 4);
+    for (let h = 1; h <= 8; h++) {
+      if (h & 1) {
+        const sign = ((h - 1) >> 1) & 1 ? -1 : 1;
+        tri[i] += sign * (8 / (Math.PI * Math.PI)) * Math.sin(a * h) / (h * h);
+      }
+      bright[i] += 0.56 * Math.sin(a * h) / Math.pow(h, 1.28);
     }
   }
+
   const turn = () => new Promise(resolve => setTimeout(resolve, 0));
-  const seconds = { kick: .22, brush: .18, snare: .21, ride: .26, wood: .085, crash: .34 };
+  const seconds = { kick: .22, snare: .19, hat: .065, ride: .28, crash: .46, rim: .055 };
   const hz = midi => 440 * 2 ** ((midi - 69) / 12);
 
-  // Convert 16th-note grid slot to 1930s swing timing: off-beat 8ths (2,6,10,14) land near triplet feel.
-  function swingSlot(slot) {
+  function swingSlot(slot, amount) {
     const base = Math.floor(slot);
     const frac = slot - base;
     const mod = ((base % 4) + 4) % 4;
     if (frac === 0) {
-      if (mod === 2) return slot + 0.34;
-      if (mod === 1 || mod === 3) return slot + 0.17;
+      if (mod === 2) return slot + amount;
+      if (mod === 1 || mod === 3) return slot + amount * 0.5;
     }
     return slot;
   }
 
-  function drumSample(voice, pitch) {
+  function drumSample(voice) {
     const len = Math.round(rate * seconds[voice]), a = new Float32Array(len);
-    let phase = 0, seed = 294173, lastNoise = 0, lp = 0, bp = 0, bpPrev = 0;
+    let phase = 0, seed = 294173, lastNoise = 0, lp = 0, hp = 0;
     let amp = 1, sweep = 1;
-    const decayRate = { kick: .095, brush: .072, snare: .058, ride: .115, wood: .024, crash: .15 }[voice];
+    const decayRate = { kick: .088, snare: .052, hat: .018, ride: .11, crash: .18, rim: .014 }[voice];
     const decay = Math.exp(-1 / (rate * decayRate));
-    const pitchDecay = Math.exp(-1 / (rate * (voice === "kick" ? .026 : .018)));
+    const pitchDecay = Math.exp(-1 / (rate * (voice === "kick" ? .024 : .014)));
     for (let i = 0; i < len; i++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       const white = seed / 2147483648 - 1;
-      const edge = white - lastNoise;
+      const diff = white - lastNoise;
       lastNoise = white;
-      lp += 0.24 * (white - lp);
-      bp += 0.35 * (edge - bp);
-      const band = bp - bpPrev * 0.72;
-      bpPrev = bp;
-      const end = Math.min(1, (len - i) / (rate * 0.012));
-      const onset = Math.min(1, i / (rate * (voice === "brush" ? 0.009 : 0.0015)));
+      lp += 0.22 * (white - lp);
+      hp += 0.42 * (diff - hp);
+      const end = Math.min(1, (len - i) / (rate * 0.01));
+      const onset = Math.min(1, i / (rate * 0.0012));
       let v = 0;
       if (voice === "kick") {
-        // Warm calfskin jazz bass drum with gentle thump.
-        phase += (56 + 115 * sweep) * size / rate;
-        v = 0.88 * sine[phase & mask] + 0.22 * sine[(phase * 2) & mask] + 0.18 * sweep * lp;
-      } else if (voice === "brush") {
-        // Crisp 1930s wire brush sweep on snare skin.
-        phase += 195 * size / rate;
-        v = 0.65 * band + 0.42 * lp + 0.14 * sine[phase & mask] * sweep;
+        phase += (52 + 96 * sweep) * size / rate;
+        v = 0.90 * sine[phase & mask] + 0.16 * sine[(phase * 2) & mask] + 0.12 * sweep * lp;
       } else if (voice === "snare") {
-        phase += (185 + 95 * sweep) * size / rate;
-        v = 0.48 * sine[phase & mask] * amp + 0.82 * band + 0.35 * lp;
-      } else if (voice === "wood") {
-        // Classic cartoon woodblock pop.
-        const f = pitch ? hz(pitch) : 820;
-        phase += f * (1 + 0.12 * sweep) * size / rate;
-        v = 0.82 * sine[phase & mask] + 0.34 * sine[(phase * 2.58) & mask] + 0.12 * edge * sweep;
+        phase += (188 + 75 * sweep) * size / rate;
+        v = 0.42 * sine[phase & mask] * sweep + 0.68 * hp + 0.24 * lp;
+      } else if (voice === "hat") {
+        phase += 4200 * size / rate;
+        const sheen = sine[phase & mask] * sine[(phase * 1.47) & mask];
+        v = 0.64 * hp + 0.22 * sheen;
+      } else if (voice === "rim") {
+        phase += 760 * (1 + 0.08 * sweep) * size / rate;
+        v = 0.78 * sine[phase & mask] + 0.30 * sine[(phase * 2.4) & mask] + 0.18 * hp;
       } else {
-        // Vintage bronze ride cymbal ("spang-a-lang") / crash shimmer.
-        const baseF = voice === "crash" ? 2750 : 3520;
+        const baseF = voice === "crash" ? 2900 : 3650;
         phase += baseF * size / rate;
-        const bronze = sine[phase & mask] * sine[(phase * 1.41) & mask] +
-          0.55 * sine[(phase * 1.73) & mask] * sine[(phase * 2.19) & mask];
-        v = 0.48 * band + 0.38 * bronze;
+        const bronze = sine[phase & mask] * sine[(phase * 1.37) & mask] +
+          0.45 * sine[(phase * 1.79) & mask] * sine[(phase * 2.11) & mask];
+        v = 0.50 * hp + 0.32 * bronze;
       }
       a[i] = v * amp * end * onset;
       sweep *= pitchDecay;
@@ -79,148 +81,229 @@ window.StarfallScore = (() => {
     return a;
   }
 
-  function acousticSample(voice, pitch, duration) {
-    const len = Math.max(1, Math.round(duration * rate)), a = new Float32Array(len);
-    const freq = hz(pitch);
+  function synthVoice(voice, midi, durSec) {
+    const len = Math.max(1, Math.round(durSec * rate)), a = new Float32Array(len);
+    const freq = hz(midi);
     const step = freq * size / rate;
-    const isBass = voice === "ubass";
+    const isBass = voice === "bass";
     const isPiano = voice === "piano";
-    const isBrass = voice === "brass" || voice === "horn";
-    const isReed = voice === "reed" || voice === "lead";
-    const attack = rate * (isBass ? .005 : isPiano ? .003 : isBrass ? .018 : .016);
-    const release = rate * (isBass ? .025 : isPiano ? .035 : .024);
-    const tailSec = isBass ? .185 : isPiano ? .145 : isBrass ? .22 : .24;
-    const tail = Math.exp(-1 / (rate * tailSec));
-    let p1 = 0, p2 = 173, vibPhase = 0;
+    const isVibe = voice === "vibe";
+    const isHorn = voice === "horn";
+    const isStrings = voice === "strings";
+    const isLead = voice === "lead";
+
+    const atkSec = isBass ? .005 : isPiano ? .004 : isVibe ? .003 : isLead ? .018 : isHorn ? .028 : .032;
+    const relSec = isBass ? .035 : isPiano ? .045 : isVibe ? .05 : isLead ? .04 : .05;
+    const atk = Math.max(1, rate * atkSec);
+    const rel = Math.max(1, rate * relSec);
+    const decaySec = isBass ? .24 : isPiano ? .28 : isVibe ? .30 : isLead ? .48 : .42;
+    const tail = Math.exp(-1 / (rate * decaySec));
+
+    let p1 = 0, p2 = 137, vibPhase = 0;
     let filt1 = 0, filt2 = 0, seed = 419283;
-    const vibRate = (isBrass ? 5.6 : 6.1) * size / rate;
+    const vibRate = (isLead ? 5.2 : 4.6) * size / rate;
+
     for (let i = 0; i < len; i++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const noise = (seed / 2147483648 - 1) * 0.06;
-      const envIn = Math.min(1, i / attack);
-      const envOut = Math.min(1, (len - i) / release);
+      const breathNoise = (seed / 2147483648 - 1) * 0.025;
+      const envIn = Math.min(1, i / atk);
+      const envOut = Math.min(1, (len - i) / rel);
       const tNorm = i / len;
-      // Subtle pitch scoop at note start + expressive jazz vibrato.
-      const scoop = isBrass ? (1 - 0.032 * Math.exp(-i / (rate * 0.025)))
-        : isReed ? (1 - 0.022 * Math.exp(-i / (rate * 0.022))) : 1;
-      const vibDepth = (isBrass || isReed) && tNorm > 0.22 ? 0.0065 * Math.min(1, (tNorm - 0.22) * 3) : 0;
+
+      const scoop = isLead ? (1 - 0.015 * Math.exp(-i / (rate * 0.024))) : 1;
+      const vibDepth = (isLead || isStrings) && tNorm > 0.25 ? 0.0042 * Math.min(1, (tNorm - 0.25) * 3.2) : 0;
       vibPhase += vibRate;
       const curStep = step * scoop * (1 + vibDepth * sine[vibPhase & mask]);
       p1 += curStep;
-      // Honky-tonk upright piano slight unison detune; brass subtle octave warmth.
-      p2 += curStep * (isPiano ? 1.0045 : isBass ? 2.0 : 0.996);
+      p2 += curStep * (isStrings ? 1.0035 : isHorn ? 1.0022 : isBass ? 2.0 : 4.0);
 
       let raw = 0, cutoff = 0.35, amp = 1;
       if (isBass) {
-        // Upright double bass: deep woody fundamental + warm finger pluck transient.
-        const pluck = Math.exp(-i / (rate * 0.024));
-        raw = 0.78 * sine[p1 & mask] + 0.28 * sine[p2 & mask] + 0.20 * saw[p1 & mask] * pluck + noise * pluck * 1.4;
-        cutoff = 0.14 + 0.26 * pluck;
-        amp = 0.85 + 0.15 * Math.exp(-i / (rate * 0.12));
+        const pluck = Math.exp(-i / (rate * 0.026));
+        raw = 0.84 * sine[p1 & mask] + 0.20 * sine[p2 & mask] + 0.14 * warm[p1 & mask] * pluck;
+        cutoff = 0.16 + 0.22 * pluck;
+        amp = 0.82 + 0.18 * Math.exp(-i / (rate * 0.14));
       } else if (isPiano) {
-        // Ragtime upright piano: bright hammer transient decaying into warm wooden chime.
-        const hammer = Math.exp(-i / (rate * 0.035));
-        raw = 0.56 * saw[p1 & mask] + 0.44 * saw[p2 & mask] + 0.22 * sine[(p1 * 2) & mask] * hammer;
-        cutoff = 0.13 + 0.42 * hammer;
-        amp = 0.32 + 0.68 * Math.exp(-i / (rate * 0.11));
-      } else if (isBrass) {
-        // Muted big-band brass: expressive bark + warm brassy midrange.
-        const bark = Math.exp(-i / (rate * 0.045));
-        raw = 0.72 * saw[p1 & mask] + 0.34 * hollow[p1 & mask] + 0.16 * saw[p2 & mask] + noise * 0.5 * bark;
-        cutoff = 0.19 + 0.38 * (0.45 + 0.55 * bark);
-        amp = 0.74 + 0.26 * bark;
+        const chime = Math.exp(-i / (rate * 0.032));
+        raw = 0.64 * warm[p1 & mask] + 0.28 * sine[p1 & mask] + 0.16 * sine[(p1 * 2) & mask] * chime;
+        cutoff = 0.18 + 0.36 * chime;
+        amp = 0.36 + 0.64 * Math.exp(-i / (rate * 0.16));
+      } else if (isVibe) {
+        const mallet = Math.exp(-i / (rate * 0.02));
+        raw = 0.84 * sine[p1 & mask] + 0.18 * sine[p2 & mask] * mallet;
+        cutoff = 0.42;
+        amp = Math.exp(-i / (rate * 0.24));
+      } else if (isHorn) {
+        const swell = Math.exp(-i / (rate * 0.08));
+        raw = 0.66 * warm[p1 & mask] + 0.26 * warm[p2 & mask] + 0.18 * bright[p1 & mask] * swell;
+        cutoff = 0.22 + 0.22 * swell;
+        amp = 0.84 + 0.16 * swell;
+      } else if (isStrings) {
+        raw = 0.56 * bright[p1 & mask] + 0.44 * warm[p2 & mask];
+        cutoff = 0.26 + 0.16 * Math.sin(tNorm * Math.PI);
+        amp = 0.88;
       } else {
-        // Clarinet / tenor reed lead: hollow woody tone with breathy onset.
-        const breath = Math.exp(-i / (rate * 0.022));
-        raw = 0.76 * hollow[p1 & mask] + 0.26 * sine[p1 & mask] + 0.18 * saw[p1 & mask] + noise * 0.8 * breath;
-        cutoff = 0.24 + 0.28 * Math.exp(-i / (rate * 0.14));
-        amp = 0.78 + 0.22 * breath;
+        // Singing heroic lead: warm brass-flute blend, clear without any harsh buzz.
+        const onset = Math.exp(-i / (rate * 0.04));
+        raw = 0.52 * tri[p1 & mask] + 0.36 * warm[p1 & mask] + 0.22 * bright[p1 & mask] * (0.45 + 0.55 * onset) + breathNoise * onset;
+        cutoff = 0.28 + 0.28 * onset;
+        amp = 0.86 + 0.14 * onset;
       }
+
       filt1 += cutoff * (raw - filt1);
       filt2 += Math.min(0.65, cutoff * 1.35) * (filt1 - filt2);
-      a[i] = envIn * envOut * amp * filt2;
-      if (isBass || isPiano) {
-        // Apply natural percussive envelope tail for plucked/struck strings.
-        a[i] *= (0.28 + 0.72 * Math.pow(tail, i * 0.55));
-      }
+      let s = envIn * envOut * amp * filt2;
+      if (isBass || isPiano) s *= (0.32 + 0.68 * Math.pow(tail, i * 0.48));
+      a[i] = s;
     }
     return a;
   }
 
-  // Classic 16-bar swing progression in D minor / F major / A7 turnaround (MIDI bass roots).
-  // Both flight and boss follow 16-bar big-band charts; boss shifts into urgent minor/diminished chase.
-  const flightChords = [
-    { root: 38, tones: [0, 3, 7, 9] },  // Dm6
-    { root: 38, tones: [0, 3, 7, 10] }, // Dm7
-    { root: 43, tones: [0, 3, 7, 10] }, // Gm7
-    { root: 45, tones: [0, 4, 7, 10] }, // A7
-    { root: 38, tones: [0, 3, 7, 9] },  // Dm6
-    { root: 41, tones: [0, 4, 7, 9] },  // F6
-    { root: 43, tones: [0, 3, 7, 10] }, // Gm7
-    { root: 45, tones: [0, 4, 7, 10] }, // A7
-    { root: 41, tones: [0, 4, 7, 10] }, // F7
-    { root: 46, tones: [0, 4, 7, 9] },  // Bb6
-    { root: 43, tones: [0, 3, 7, 10] }, // Gm7
-    { root: 40, tones: [0, 3, 6, 10] }, // Em7b5
-    { root: 38, tones: [0, 3, 7, 9] },  // Dm6
-    { root: 44, tones: [0, 3, 6, 9] },  // Abdim7
-    { root: 45, tones: [0, 4, 7, 10] }, // A7
-    { root: 45, tones: [0, 4, 7, 10] }, // A7 turnaround
-  ];
-  const bossChords = [
-    { root: 38, tones: [0, 3, 6, 9] },  // Ddim / Dm
-    { root: 39, tones: [0, 3, 6, 9] },  // Ebdim
-    { root: 38, tones: [0, 3, 7, 10] }, // Dm7
-    { root: 45, tones: [0, 4, 7, 10] }, // A7b9 feel
-    { root: 38, tones: [0, 3, 7, 9] },
-    { root: 41, tones: [0, 3, 6, 9] },
-    { root: 43, tones: [0, 3, 7, 10] },
-    { root: 44, tones: [0, 3, 6, 9] },
-    { root: 38, tones: [0, 3, 7, 10] },
-    { root: 40, tones: [0, 3, 6, 9] },
-    { root: 41, tones: [0, 4, 7, 10] },
-    { root: 42, tones: [0, 3, 6, 9] },
-    { root: 43, tones: [0, 3, 7, 10] },
-    { root: 44, tones: [0, 3, 6, 9] },
-    { root: 45, tones: [0, 4, 7, 10] },
-    { root: 39, tones: [0, 4, 7, 10] }, // Tritone sub Eb7 -> Dm
+  // ── Main Theme: "Skybound Aces" (Bright C Major, A - A' - B - A'') ─────────────
+  const mainChords = [
+    { bass: 36, pad: [64, 67, 71, 74] }, // 0: Cmaj9
+    { bass: 45, pad: [60, 64, 67, 72] }, // 1: Am7
+    { bass: 38, pad: [60, 64, 65, 69] }, // 2: Dm9
+    { bass: 43, pad: [59, 64, 65, 69] }, // 3: G13
+    { bass: 40, pad: [62, 64, 67, 71] }, // 4: Em7
+    { bass: 45, pad: [60, 64, 67, 72] }, // 5: Am7
+    { bass: 38, pad: [60, 64, 65, 69] }, // 6: Dm9
+    { bass: 43, pad: [59, 64, 65, 69] }, // 7: G13
+    { bass: 41, pad: [60, 64, 69, 72] }, // 8: Fmaj7 (Chorus Lift)
+    { bass: 41, pad: [62, 67, 71, 74] }, // 9: G/F
+    { bass: 40, pad: [62, 64, 67, 71] }, // 10: Em7
+    { bass: 45, pad: [61, 64, 67, 69] }, // 11: A7
+    { bass: 38, pad: [60, 64, 65, 69] }, // 12: Dm9
+    { bass: 43, pad: [59, 64, 65, 69] }, // 13: G13
+    { bass: 36, pad: [60, 64, 67, 74] }, // 14: Cmaj9
+    { bass: 43, pad: [60, 62, 65, 69] }, // 15: G11 turnaround
   ];
 
-  // [16th-slot, semitones above root + 2 octaves, duration in 16ths]
-  // Swung jazz/blues phrases with blue-note chromatic slides and breathing space.
-  const swingThemes = [
-    [[0, 12, 1.8], [2, 15, 1.1], [4, 14, 1.5], [6, 12, 1.4], [10, 9, 1.8], [12, 7, 2.2]],
-    [[0, 3, 1.3], [2, 5, 1.2], [4, 6, 1.3], [6, 7, 2.1], [10, 10, 1.4], [14, 12, 1.3]],
-    [[0, 12, 1.6], [3, 10, 1.0], [4, 9, 1.6], [8, 7, 1.6], [10, 6, 1.1], [12, 3, 2.4]],
-    [[0, 5, 1.6], [4, 6, 1.1], [6, 7, 1.5], [10, 10, 1.5], [12, 12, 2.2]],
+  const mainMelody = [
+    [[0, 79, 2.5], [3, 76, 1.5], [4, 72, 2.5], [8, 74, 2.5], [12, 76, 3.2]],
+    [[0, 79, 2.5], [3, 81, 1.5], [4, 76, 3.2], [10, 74, 2.0], [12, 72, 3.2]],
+    [[0, 74, 2.5], [3, 76, 1.5], [4, 77, 2.5], [8, 76, 2.5], [12, 74, 3.2]],
+    [[0, 76, 2.5], [4, 74, 2.5], [8, 71, 2.8], [12, 74, 2.8]],
+    [[0, 79, 2.5], [3, 76, 1.5], [4, 79, 2.5], [8, 83, 2.5], [12, 79, 3.2]],
+    [[0, 81, 2.5], [3, 79, 1.5], [4, 76, 3.2], [10, 72, 2.2], [12, 76, 3.2]],
+    [[0, 77, 2.5], [3, 76, 1.5], [4, 74, 2.5], [8, 72, 2.5], [12, 74, 3.2]],
+    [[0, 76, 3.2], [4, 74, 3.2], [8, 72, 5.2]],
+    [[0, 81, 2.5], [3, 81, 1.5], [4, 84, 2.8], [8, 81, 2.5], [12, 79, 3.2]],
+    [[0, 83, 2.5], [3, 81, 1.5], [4, 79, 2.8], [8, 74, 2.5], [12, 79, 3.2]],
+    [[0, 79, 2.5], [3, 76, 1.5], [4, 83, 2.8], [8, 81, 2.5], [12, 79, 3.2]],
+    [[0, 79, 2.5], [4, 76, 2.5], [8, 73, 2.8], [12, 76, 3.0]],
+    [[0, 77, 2.5], [3, 76, 1.5], [4, 74, 2.5], [8, 76, 2.5], [12, 77, 3.2]],
+    [[0, 79, 2.5], [3, 81, 1.5], [4, 83, 2.8], [8, 79, 2.5], [12, 74, 3.2]],
+    [[0, 76, 3.5], [4, 79, 3.5], [8, 84, 5.5]],
+    [[4, 79, 2.5], [8, 76, 2.5], [12, 74, 2.8]],
   ];
-  const bossThemes = [
-    [[0, 0, 1.4], [2, 3, 1.1], [4, 6, 1.3], [6, 7, 1.5], [8, 12, 1.3], [10, 11, 1.1], [12, 10, 1.4], [14, 7, 1.2]],
-    [[0, 12, 1.3], [2, 9, 1.1], [4, 10, 1.3], [6, 6, 1.3], [8, 7, 1.5], [12, 3, 1.5], [14, 6, 1.2]],
-    [[0, 7, 1.4], [2, 8, 1.1], [4, 7, 1.3], [6, 6, 1.2], [8, 3, 1.4], [10, 5, 1.1], [12, 6, 1.6], [14, 9, 1.2]],
-    [[0, 12, 1.3], [2, 11, 1.1], [4, 10, 1.3], [6, 9, 1.2], [8, 7, 1.5], [11, 6, 1.0], [12, 3, 2.0]],
+
+  // ── Boss Theme: "Iron Dreadnought" (Heroic A Minor, driving urgent arcade) ────
+  const bossChords = [
+    { bass: 45, pad: [60, 64, 67, 71] }, // 0: Am9
+    { bass: 41, pad: [60, 64, 69, 72] }, // 1: Fmaj7
+    { bass: 38, pad: [60, 64, 65, 69] }, // 2: Dm9
+    { bass: 40, pad: [59, 62, 64, 68] }, // 3: E7
+    { bass: 45, pad: [60, 64, 67, 71] }, // 4: Am9
+    { bass: 43, pad: [59, 62, 64, 67] }, // 5: G6
+    { bass: 41, pad: [60, 64, 69, 72] }, // 6: Fmaj7
+    { bass: 40, pad: [59, 62, 64, 68] }, // 7: E7
+    { bass: 38, pad: [60, 64, 65, 69] }, // 8: Dm9
+    { bass: 45, pad: [60, 64, 67, 72] }, // 9: Am7
+    { bass: 47, pad: [59, 62, 65, 69] }, // 10: Bm7b5
+    { bass: 40, pad: [59, 62, 64, 68] }, // 11: E7
+    { bass: 41, pad: [60, 64, 69, 72] }, // 12: Fmaj7
+    { bass: 43, pad: [59, 62, 64, 67] }, // 13: G6
+    { bass: 45, pad: [60, 64, 67, 71] }, // 14: Am9
+    { bass: 40, pad: [59, 62, 64, 68] }, // 15: E7
   ];
+
+  const bossMelody = [
+    [[0, 81, 2.2], [4, 76, 1.8], [6, 79, 1.8], [8, 81, 2.4], [12, 76, 2.8]],
+    [[0, 77, 2.2], [4, 76, 1.8], [6, 72, 1.8], [8, 77, 2.4], [12, 76, 2.8]],
+    [[0, 74, 2.2], [4, 76, 1.8], [6, 77, 1.8], [8, 81, 2.4], [12, 79, 2.8]],
+    [[0, 76, 3.0], [4, 74, 2.2], [8, 71, 2.8], [12, 76, 2.8]],
+    [[0, 81, 2.2], [4, 83, 1.8], [6, 84, 2.2], [10, 83, 2.0], [12, 81, 2.8]],
+    [[0, 79, 2.2], [4, 81, 1.8], [6, 83, 2.2], [10, 79, 2.0], [12, 76, 2.8]],
+    [[0, 77, 2.2], [4, 76, 1.8], [6, 77, 1.8], [8, 81, 2.6], [12, 77, 2.8]],
+    [[0, 76, 2.6], [4, 80, 2.8], [8, 83, 5.2]],
+    [[0, 81, 2.2], [3, 84, 1.6], [6, 81, 2.0], [8, 77, 2.4], [12, 76, 2.8]],
+    [[0, 79, 2.2], [3, 81, 1.6], [6, 76, 2.0], [8, 72, 2.4], [12, 76, 2.8]],
+    [[0, 74, 2.2], [4, 77, 2.2], [8, 81, 2.4], [12, 77, 2.8]],
+    [[0, 76, 2.8], [4, 80, 2.8], [8, 83, 5.2]],
+    [[0, 81, 2.2], [4, 79, 1.8], [6, 77, 2.0], [8, 76, 2.4], [12, 77, 2.8]],
+    [[0, 79, 2.2], [4, 81, 1.8], [6, 83, 2.0], [8, 84, 2.6], [12, 79, 2.8]],
+    [[0, 81, 3.2], [4, 83, 2.8], [8, 84, 5.2]],
+    [[0, 83, 2.6], [4, 80, 2.6], [8, 76, 4.8]],
+  ];
+
+  // Seamless stereo diffuse room reverb (pre-seeds combs from end of buffer so loop boundary is click-free).
+  function applyRoomReverb(left, right, frames) {
+    const dL = [919, 1187, 1481, 1789];
+    const dR = [967, 1231, 1523, 1847];
+    const g = [0.43, 0.39, 0.36, 0.33];
+    const cL = dL.map(d => new Float32Array(d));
+    const cR = dR.map(d => new Float32Array(d));
+    const idxL = [0, 0, 0, 0];
+    const idxR = [0, 0, 0, 0];
+
+    const warmup = Math.min(frames, 12800);
+    for (let w = frames - warmup; w < frames; w++) {
+      const inL = left[w], inR = right[w];
+      for (let k = 0; k < 4; k++) {
+        const iL = idxL[k], iR = idxR[k];
+        cL[k][iL] = inL + cL[k][iL] * g[k];
+        cR[k][iR] = inR + cR[k][iR] * g[k];
+        if (++idxL[k] === dL[k]) idxL[k] = 0;
+        if (++idxR[k] === dR[k]) idxR[k] = 0;
+      }
+    }
+
+    let lpL = 0, lpR = 0;
+    for (let i = 0; i < frames; i++) {
+      const inL = left[i], inR = right[i];
+      let wetL = 0, wetR = 0;
+      for (let k = 0; k < 4; k++) {
+        const iL = idxL[k], iR = idxR[k];
+        const oL = cL[k][iL], oR = cR[k][iR];
+        cL[k][iL] = inL + oL * g[k];
+        cR[k][iR] = inR + oR * g[k];
+        wetL += oL;
+        wetR += oR;
+        if (++idxL[k] === dL[k]) idxL[k] = 0;
+        if (++idxR[k] === dR[k]) idxR[k] = 0;
+      }
+      // Subtle stereo cross-feed & warm high-cut on reverb tail.
+      const wL = wetL * 0.22 + wetR * 0.04;
+      const wR = wetR * 0.22 + wetL * 0.04;
+      lpL += 0.34 * (wL - lpL);
+      lpR += 0.34 * (wR - lpR);
+      left[i] = Math.tanh((inL * 0.90 + lpL * 0.18) * 1.04) * 0.86;
+      right[i] = Math.tanh((inR * 0.90 + lpR * 0.18) * 1.04) * 0.86;
+    }
+  }
 
   async function render(context, bpm, boss) {
     const beat = 60 / bpm, step = beat / 4, bars = 16, frames = Math.round(rate * beat * 4 * bars);
     const buffer = context.createBuffer(2, frames, rate);
     const left = buffer.getChannelData(0), right = buffer.getChannelData(1), notes = new Map();
-    const chords = boss ? bossChords : flightChords;
-    const phrases = boss ? bossThemes : swingThemes;
+    const chords = boss ? bossChords : mainChords;
+    const melody = boss ? bossMelody : mainMelody;
+    const swingAmt = boss ? 0.10 : 0.22;
     let bar = 0;
 
-    function put(voice, slot, pitch, span, gain, pan = 0, useSwing = true) {
-      const drum = seconds[voice] !== undefined;
-      const key = voice + "/" + pitch + "/" + Math.round(span * 10);
+    function put(voice, slot, midi, span, gain, pan = 0, useSwing = true) {
+      const isDrum = seconds[voice] !== undefined;
+      const key = voice + "/" + midi + "/" + Math.round(span * 10);
       let note = notes.get(key);
       if (!note) {
-        note = drum ? drumSample(voice, pitch) : acousticSample(voice, pitch, step * span);
+        note = isDrum ? drumSample(voice) : synthVoice(voice, midi, step * span);
         notes.set(key, note);
       }
-      const actualSlot = useSwing ? swingSlot(slot) : slot;
+      const actualSlot = useSwing ? swingSlot(slot, swingAmt) : slot;
       let j = Math.round((bar * 16 + actualSlot) * step * rate) % frames;
       if (j < 0) j += frames;
-      const level = gain * (boss ? 0.84 : 0.96);
+      const level = gain * (boss ? 0.88 : 0.96);
       const l = level * Math.sqrt((1 - pan) * 0.5), r = level * Math.sqrt((1 + pan) * 0.5);
       for (let i = 0; i < note.length; i++) {
         left[j] += l * note[i];
@@ -233,86 +316,84 @@ window.StarfallScore = (() => {
     for (; bar < bars; bar++) {
       const ch = chords[bar];
       const nextCh = chords[(bar + 1) % bars];
-      const root = ch.root, section = bar >> 2, fill = bar % 4 === 3, turnaround = bar === 7 || bar === 15;
+      const section = bar >> 2;
+      const fill = bar === 7 || bar === 15;
 
-      // 1. Swing Rhythm Section: feathered kick, brush on 2 & 4, spang-a-lang ride cymbal.
-      const kicks = boss ? [0, 4, 6, 8, 12, 14] : [0, 4, 8, 12];
-      for (const k of kicks) put("kick", k, 0, 0, k === 0 ? 0.62 : 0.46, -0.04);
-      put("brush", 4, 0, 0, boss ? 0.34 : 0.30, 0.08);
-      put("brush", 12, 0, 0, boss ? 0.36 : 0.32, 0.08);
-      if (boss || section >= 1) {
-        put("brush", 2, 0, 0, 0.11, -0.14);
-        put("brush", 10, 0, 0, 0.11, 0.14);
-      }
-      for (const k of [0, 4, 6, 8, 12, 14]) {
-        const accent = k === 4 || k === 12 ? 0.22 : k === 6 || k === 14 ? 0.16 : 0.18;
-        put("ride", k, 0, 0, boss ? accent * 1.1 : accent, 0.26);
-      }
-      if (bar === 0 || (boss && bar === 8)) put("crash", 0, 0, 0, 0.18, -0.25);
-
-      // 2. Walking Upright Double Bass (quarter notes on main, driving 8th-note pickups on boss).
-      const walk = [
-        root,
-        root + ch.tones[1],
-        root + ch.tones[2],
-        nextCh.root + (bar % 2 ? -1 : 1), // chromatic leading tone into next bar
-      ];
-      for (let b = 0; b < 4; b++) {
-        put("ubass", b * 4, walk[b], 3.2, b === 0 ? 0.56 : 0.48, -0.08);
-        if (boss && (b === 1 || b === 3)) {
-          put("ubass", b * 4 + 2, walk[b] + 12, 1.3, 0.28, -0.05);
+      // 1. Drums: clean, groovy rhythmic backbone.
+      if (boss) {
+        for (const k of [0, 4, 6, 8, 12, 14]) put("kick", k, 0, 0, k === 0 || k === 8 ? 0.56 : 0.42, -0.02, false);
+        put("snare", 4, 0, 0, 0.36, 0.06, false);
+        put("snare", 12, 0, 0, 0.38, 0.06, false);
+        for (let k = 0; k < 16; k += 2) put("hat", k, 0, 0, k % 4 === 2 ? 0.18 : 0.12, 0.22, false);
+      } else {
+        for (const k of [0, 8, 10]) put("kick", k, 0, 0, k === 0 ? 0.54 : 0.38, -0.02);
+        put("snare", 4, 0, 0, 0.27, 0.08);
+        put("snare", 12, 0, 0, 0.29, 0.08);
+        for (const k of [0, 4, 6, 8, 12, 14]) {
+          put(section >= 2 ? "ride" : "hat", k, 0, 0, k % 4 === 0 ? 0.16 : 0.13, 0.24);
         }
       }
-
-      // 3. Stride / Ragtime Upright Piano comping (Charleston + off-beat jazz stabs).
-      const compSlots = boss ? [0, 2, 6, 10, 14] : [0, 6, 10];
-      for (const k of compSlots) {
-        const isHit = k === 0;
-        for (let t = 1; t < ch.tones.length; t++) {
-          put("piano", k, root + 12 + ch.tones[t], isHit ? 1.5 : 1.1, isHit ? 0.16 : 0.13, t % 2 ? -0.28 : 0.28);
-        }
-      }
-
-      // 4. Big-Band Brass Stabs (punchy horns punctuating phrases and boss threats).
-      const stabSlots = boss ? [0, 6, 12] : (bar % 2 === 0 ? [2, 10] : [6]);
-      for (const k of stabSlots) {
-        if (section === 1 && !boss && k === 2) continue;
-        put("brass", k, root + 12 + ch.tones[1], boss ? 1.4 : 1.2, boss ? 0.20 : 0.14, -0.22);
-        put("brass", k, root + 12 + ch.tones[2], boss ? 1.4 : 1.2, boss ? 0.18 : 0.13, 0.22);
-      }
-
-      // 5. Clarinet / Saxophone Lead Melody (1930s swing motif).
-      const motif = phrases[bar % 4];
-      for (const [k, interval, hold] of motif) {
-        if (section === 1 && !boss && k >= 8) continue; // Leave room for brass & walking bass in B section.
-        const pitch = root + 24 + interval + (bar === 14 ? 7 : 0);
-        const voice = boss && section >= 2 ? "brass" : "reed";
-        put(voice, k, pitch, hold, boss ? 0.23 : 0.22, -0.06);
-      }
-
-      // 6. Vintage Cartoon Snare & Woodblock Turnaround Fills.
+      if (bar === 0 || bar === 8) put("crash", 0, 0, 0, boss ? 0.22 : 0.18, -0.26, false);
       if (fill) {
-        for (const [k, p, g] of [[10, 74, .18], [12, 77, .21], [14, 81, .23]]) {
-          put("wood", k, p, 0, g, (k - 12) * 0.12);
+        for (const [k, g] of [[10, 0.16], [12, 0.20], [14, 0.24], [15, 0.22]]) {
+          put(bar === 15 && boss ? "snare" : "rim", k, 0, 0, g, (k - 12) * 0.12, false);
         }
-        if (turnaround) {
-          for (const k of [12, 13, 14, 15]) {
-            put("snare", k, 0, 0, 0.12 + (k - 12) * 0.06, -0.08);
+      }
+
+      // 2. Bassline: round, bouncy octave groove.
+      if (boss) {
+        for (let b = 0; b < 4; b++) {
+          put("bass", b * 4, ch.bass, 2.2, b === 0 ? 0.58 : 0.48, -0.04, false);
+          put("bass", b * 4 + 2, ch.bass + 12, 1.4, 0.34, 0.04, false);
+        }
+      } else {
+        put("bass", 0, ch.bass, 3.6, 0.58, -0.05);
+        put("bass", 4, ch.bass + 12, 2.0, 0.36, -0.03);
+        put("bass", 6, ch.bass + 7, 2.2, 0.38, -0.04);
+        put("bass", 8, ch.bass, 3.4, 0.52, -0.05);
+        put("bass", 12, nextCh.bass === ch.bass ? ch.bass + 7 : ch.bass + 7, 2.8, 0.44, -0.04);
+      }
+
+      // 3. Harmonic Accompaniment: warm piano comping + chorus horn/strings cushion.
+      const compSlots = boss ? [0, 4, 8, 12] : [0, 6, 10];
+      for (const k of compSlots) {
+        for (let t = 0; t < ch.pad.length; t++) {
+          const pan = (t - 1.5) * 0.20;
+          if (boss) {
+            put("strings", k, ch.pad[t], 3.2, 0.13, pan, false);
+          } else {
+            put("piano", k, ch.pad[t], k === 0 ? 3.8 : 2.2, k === 0 ? 0.15 : 0.11, pan);
           }
         }
       }
+      if (!boss && section >= 1) {
+        // Warm horn pad swell on downbeat in B/A'' sections, plus gentle vibraphone sparkle arpeggios.
+        for (let t = 0; t < ch.pad.length; t++) {
+          if (section === 2 || bar % 2 === 0) {
+            put("horn", 0, ch.pad[t], 6.5, section === 2 ? 0.095 : 0.075, (t - 1.5) * 0.24);
+          }
+          put("vibe", 2 + t * 3, ch.pad[t] + 12, 2.4, section === 2 ? 0.11 : 0.07, (t % 2 ? -0.35 : 0.35));
+        }
+      } else if (boss && section >= 1) {
+        for (let t = 0; t < ch.pad.length; t++) {
+          put("horn", 0, ch.pad[t], 5.5, 0.095, (t - 1.5) * 0.26, false);
+        }
+      }
+
+      // 4. Lead Melody.
+      for (const [k, midi, span] of melody[bar]) {
+        const usePan = -0.04;
+        put("lead", k, midi, span, boss ? 0.25 : 0.24, usePan, !boss);
+        if (section === 2 && !boss) {
+          // Delicate vibraphone doubling one octave higher during B chorus for crystalline shimmer.
+          put("vibe", k, midi, span * 0.9, 0.075, 0.18, true);
+        }
+      }
+
       await turn();
     }
 
-    // Warm 1930s gramophone / celluloid tape polish: gentle HF roll-off + soft tube saturation.
-    let lpL = 0, lpR = 0;
-    const warmCut = 0.72;
-    for (let i = 0; i < frames; i++) {
-      lpL += warmCut * (left[i] - lpL);
-      lpR += warmCut * (right[i] - lpR);
-      left[i] = Math.tanh(lpL * 1.12) * 0.84;
-      right[i] = Math.tanh(lpR * 1.12) * 0.84;
-    }
+    applyRoomReverb(left, right, frames);
     return buffer;
   }
 
