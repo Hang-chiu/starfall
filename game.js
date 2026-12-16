@@ -782,18 +782,18 @@ const PLAYER_ENGINE_PORTS = Object.freeze({
   piercer: Object.freeze([-7, 7]), hunter: Object.freeze([0]), aegis: Object.freeze([0]),
 });
 const ENEMY_SPRITE_SCALE = Object.freeze({
-  grunt: 4.0, zigzag: 4.1, shooter: 4.0, tank: 4.2,
-  diver: 4.1, splitter: 4.0, shard: 3.85, fanwing: 4.5,
-  skimmer: 4.2, minelayer: 4.25, curver: 4.3, warden: 4.55,
+  grunt: 5.0, zigzag: 5.1, shooter: 5.0, tank: 5.25,
+  diver: 5.1, splitter: 5.0, shard: 4.8, fanwing: 5.6,
+  skimmer: 5.25, minelayer: 5.3, curver: 5.35, warden: 5.7,
 });
 const ENEMY_PLAYER_SHOT_HIT_SCALE = Object.freeze({
-  grunt: 1.5, zigzag: 1.5, shooter: 1.45, tank: 1.6,
-  diver: 1.35, splitter: 1.4, shard: 1.4, fanwing: 1.9,
-  skimmer: 1.4, minelayer: 1.55, curver: 1.8, warden: 1.75,
+  grunt: 1.75, zigzag: 1.75, shooter: 1.7, tank: 1.85,
+  diver: 1.6, splitter: 1.65, shard: 1.65, fanwing: 2.15,
+  skimmer: 1.65, minelayer: 1.8, curver: 2.05, warden: 2.0,
 });
 const BOSS_SPRITE_SIZE = Object.freeze([
-  Object.freeze([3.10, 2.75]), Object.freeze([3.25, 2.80]), Object.freeze([3.05, 2.85]),
-  Object.freeze([3.10, 2.80]), Object.freeze([3.00, 2.75]), Object.freeze([3.00, 2.75]),
+  Object.freeze([3.45, 3.08]), Object.freeze([3.62, 3.14]), Object.freeze([3.40, 3.18]),
+  Object.freeze([3.46, 3.14]), Object.freeze([3.36, 3.08]), Object.freeze([3.36, 3.08]),
 ]);
 const BOSS_CORE_OFFSET_Y = Object.freeze([0.32, 0.02, 0.08, 0.02, 0.0, 0.08]);
 const FLIGHT_BANK = Object.freeze({
@@ -2203,8 +2203,8 @@ function newPlayer(rookieRun) {
 // 綜合火力 → 外型階段：每升一階戰機外型明顯升級
 function shipTier() { return clamp(player.spread + Math.floor(player.rapid / 2) + Math.min(2, player.pierce + player.homing + player.side), 0, 4); }
 function wingmanTarget(w) {
-  const ox = (38 + (w.slot - 1) * 26) * scale;
-  const oy = (7 + (w.slot - 1) * 18) * scale;
+  const ox = (46 + (w.slot - 1) * 30) * scale;
+  const oy = (8 + (w.slot - 1) * 20) * scale;
   return {
     x: clamp(player.x + w.side * ox, 10 * scale, W - 10 * scale),
     y: clamp(player.y + oy, SAFE.top + 12 * scale, H - SAFE.bottom - 10 * scale),
@@ -2340,14 +2340,14 @@ function fireWeapon(accent = false) {
   const frenzy = (player.frenzyT || 0) > 0;
   for (let i = 0; i < ways; i++) {
     const a = start + stepA * i;
-    spawnBullet(player.x, player.y - 18 * scale, Math.cos(a) * speed, Math.sin(a) * speed,
+    spawnBullet(player.x, player.y - 22 * scale, Math.cos(a) * speed, Math.sin(a) * speed,
       frenzy ? { pierce: Math.max(player.pierce, 2), dmg: cancelDmg() * 1.22, tint: "#ff6ea8" } : undefined);
   }
   // 艾爾莎 S 級被動 / 狂熱交叉彈道
   if (frenzy) {
     for (const side of [-1, 1]) {
       const ca = -Math.PI / 2 + side * 0.28;
-      spawnBullet(player.x + side * 16 * scale, player.y - 10 * scale, Math.cos(ca) * speed * 1.05, Math.sin(ca) * speed * 1.05, {
+      spawnBullet(player.x + side * 20 * scale, player.y - 13 * scale, Math.cos(ca) * speed * 1.05, Math.sin(ca) * speed * 1.05, {
         pierce: 2, dmg: cancelDmg() * 0.9, tint: "#ff9ed0",
       });
     }
@@ -5881,7 +5881,7 @@ function drawPlayerShip(s, tier, hull, shipId, skinId) {
 
 function drawWingmen() {
   for (const w of wingmen) {
-    const s = scale * (w.slot === 1 ? 0.95 : 0.78);
+    const s = scale * (w.slot === 1 ? 1.18 : 0.96);
     const bob = Math.sin(w.phase + w.side) * 2.2 * scale;
     const bank = w.bank || 0;
     const pIdx = Object.prototype.hasOwnProperty.call(PLAYER_SPRITE_INDEX, Meta.selected) ? PLAYER_SPRITE_INDEX[Meta.selected] : 0;
@@ -5928,7 +5928,7 @@ function drawPlayer() {
   const blink = player.invuln > 0 && Math.floor(player.invuln * 12) % 2 === 0;
   if (blink) return;
   const altBob = Math.sin(G.time * 3.2);
-  let s = scale * 1.33, glow = 6;
+  let s = scale * 1.66, glow = 6;
   if (player.evolveT > 0) { const k = player.evolveT / 0.7; s *= 1 + 0.18 * k; glow = 6 + 16 * k; }
   // 粉色發條吸收渦流環（鬆手／按住空白鍵張開）
   if (player.absorbing && G.state === "playing") {
@@ -5969,7 +5969,7 @@ function drawPlayer() {
   // 護盾環 (復古雙線墨環)
   if (player.shield > 0) {
     ctx.beginPath();
-    ctx.arc(player.x, player.y, player.r * 2.1, 0, TAU);
+    ctx.arc(player.x, player.y, player.r * 2.55, 0, TAU);
     ctx.strokeStyle = "rgba(30, 20, 14, 0.55)";
     ctx.lineWidth = 4 + player.shield;
     ctx.stroke();
@@ -6051,15 +6051,15 @@ function drawBullets() {
       if (player.muzzleAccent) {
         // 雙尖槍焰對準真正的切分音，靜音時也分得出這一發，範圍只限機鼻。
         for (const side of [-1, 1]) {
-          flashPath(player.x + side * 5.2 * scale, player.y - (30 + k * 5) * scale,
-            (3.2 + 3.2 * k) * scale, (6.5 + 10.5 * k) * scale);
+          flashPath(player.x + side * 6.4 * scale, player.y - (36 + k * 5.5) * scale,
+            (3.8 + 3.8 * k) * scale, (7.5 + 12 * k) * scale);
           inkFill("#a8dcd2");
         }
       } else {
-        flashPath(player.x, player.y - (29 + k * 4.5) * scale, (4.2 + 4.2 * k) * scale, (4.5 + 9.5 * k) * scale);
+        flashPath(player.x, player.y - (35 + k * 5) * scale, (5 + 5 * k) * scale, (5.5 + 11 * k) * scale);
         inkFill("#eab43d");
       }
-      pip(player.x, player.y - 31 * scale, 2.8 * scale, FX_PAPER);
+      pip(player.x, player.y - 38 * scale, 3.1 * scale, FX_PAPER);
     }
   }
   for (const b of bullets) {
@@ -6265,7 +6265,7 @@ function drawEnemies() {
     const spriteDrawn = drawEnemySprite(e);
     if (!spriteDrawn) {
     ctx.save();
-    ctx.scale(1.33, 1.33);
+    ctx.scale(1.66, 1.66);
     ctx.fillStyle = col;
     if (e.type === "grunt") {
       ctx.beginPath();
@@ -6375,27 +6375,27 @@ function drawEnemies() {
       if ((e.shieldDownT || 0) <= 0) {
         ctx.strokeStyle = e.shieldHitT > 0 ? "#ffffff" : "#aaffbd";
         ctx.lineWidth = 3.2 * scale; ctx.globalAlpha = 0.72 + 0.18 * Math.sin(e.t * 6);
-        ctx.beginPath(); ctx.arc(0, 0, e.r * 1.55, 0, TAU); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, e.r * 1.85, 0, TAU); ctx.stroke();
         ctx.globalAlpha = 1;
       } else {
         ctx.strokeStyle = "rgba(170,255,189,0.42)"; ctx.lineWidth = 2.2 * scale;
-        ctx.beginPath(); ctx.arc(0, 0, e.r * 1.48, -0.7, 0.7); ctx.stroke();
-        ctx.beginPath(); ctx.arc(0, 0, e.r * 1.48, Math.PI - 0.7, Math.PI + 0.7); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, e.r * 1.78, -0.7, 0.7); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, e.r * 1.78, Math.PI - 0.7, Math.PI + 0.7); ctx.stroke();
       }
     }
     if (e.chargeT > 0 && e.chargeMax > 0) {
       const p = clamp(1 - e.chargeT / e.chargeMax, 0, 1);
       ctx.strokeStyle = "#fff4c7"; ctx.lineWidth = (1.6 + p * 1.6) * scale;
       ctx.globalAlpha = 0.45 + p * 0.5;
-      ctx.beginPath(); ctx.arc(0, 0, e.r * (1.55 + 0.14 * p), -Math.PI / 2, -Math.PI / 2 + TAU * p); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, e.r * (1.85 + 0.16 * p), -Math.PI / 2, -Math.PI / 2 + TAU * p); ctx.stroke();
       ctx.fillStyle = "#ffffff"; ctx.globalAlpha = 0.45 + p * 0.55;
       ctx.beginPath(); ctx.arc(0, 0, e.r * (0.14 + p * 0.14), 0, TAU); ctx.fill();
     }
     ctx.restore();
     const d = ENEMY_DEF[e.type];
     if (d && d.showHp && e.hp < e.maxhp) {
-      const hpHalfW = e.r * 1.3;
-      const hpTop = e.r * 1.75;
+      const hpHalfW = e.r * 1.48;
+      const hpTop = e.r * 2.05;
       drawBar(e.x - hpHalfW, e.y - hpTop - 8 * scale, hpHalfW * 2, 4.2 * scale, e.hp / e.maxhp, e.color);
     }
   }
