@@ -1,7 +1,7 @@
 // 每次改動正式素材或遊戲腳本時遞增版號。完整快取完成後才安裝，不中斷現有遊戲。
 const SCOPE = self.registration.scope;
 const PREFIX = "starfall-mobile-" + encodeURIComponent(new URL(SCOPE).pathname) + "-";
-const CACHE = PREFIX + "v50-245c8c2c6a8c2cfcf96103da";
+const CACHE = PREFIX + "v51-467a90c57c0db594ab8b654a";
 const FILES = [
   "index.html", "content-data.js", "game.js", "app-shell.js", "toon-score.js", "manifest.webmanifest",
   "art/comic/cover.webp", "art/comic/orbit.webp", "art/comic/ice.webp",

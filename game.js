@@ -636,6 +636,30 @@ const Sound = {
     });
     this.noise(.06, .12, 2600, 900, 0, this.sfx, "bandpass", 0);
   },
+  clearSlam() {
+    if (!this.ctx || this.muted) return;
+    this.duckMusic(.38, .85);
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      this.tone(f, i === 3 ? .46 : .14, "triangle", .19, this.sfx, 0, 0, (i - 1.5) * .15, i * .055);
+    });
+    this.noise(.08, .18, 2200, 700, 0, this.sfx, "bandpass", 0);
+  },
+  barBreak() {
+    if (!this.ctx || this.muted) return;
+    this.slide(520, 320, 780, .18, "sawtooth", .14, this.sfx, 0, 0);
+    this.noise(.10, .16, 2800, 900, 0, this.sfx, "bandpass", .02);
+  },
+  focusPickup() {
+    if (!this.ctx || this.muted) return;
+    [880, 1174.66, 1567.98].forEach((f, i) => {
+      this.tone(f, .12, "sine", .16, this.sfx, 0, 0, (i - 1) * .15, i * .045);
+    });
+  },
+  pinkStarSpawn() {
+    if (!this.ctx || this.muted) return;
+    this.tone(1318.5, .10, "sine", .11, this.sfx, 0, 0, -.12, 0);
+    this.tone(1760.0, .14, "triangle", .11, this.sfx, 0, 0, .12, .055);
+  },
   comicPanel() {
     if (!this.ctx || this.muted) return;
     this.noise(.055, .16, 1900, 600, 0, this.sfx, "bandpass", 0);
@@ -794,6 +818,8 @@ const G = {
   alertLabel: "",
   crateSpawnedThisWave: false,
   eliteAlertedThisWave: false,
+  clearBannerT: 0,
+  pinkStarTimer: 6.5,
   rankQualified: false,   // 結算頁顯示「可登錄排行榜」而非直接跳進輸名
   rating: "",             // 結算評級 D~SS
 };
@@ -2307,6 +2333,7 @@ function newPlayer(rookieRun) {
     xp: 0,
     xpGoal: 120,
     runLv: 1,
+    focusT: 0,
   };
 }
 // 綜合火力 → 外型階段：每升一階戰機外型明顯升級
@@ -2487,10 +2514,13 @@ function fireWeapon(accent = false) {
   const start = -Math.PI / 2 - spreadArc / 2;
   const stepA = ways === 1 ? 0 : spreadArc / (ways - 1);
   const frenzy = (player.frenzyT || 0) > 0;
+  const focused = (player.focusT || 0) > 0;
   for (let i = 0; i < ways; i++) {
     const a = start + stepA * i;
     spawnBullet(player.x, player.y - 22 * scale, Math.cos(a) * speed, Math.sin(a) * speed,
-      frenzy ? { pierce: Math.max(player.pierce, 2), dmg: cancelDmg() * 1.22, tint: "#ff6ea8" } : undefined);
+      frenzy ? { pierce: Math.max(player.pierce, 2), dmg: cancelDmg() * 1.22, tint: "#ff6ea8" }
+        : focused ? { pierce: Math.max(player.pierce, 2), dmg: cancelDmg() * 1.32, tint: "#7af0ff" }
+        : undefined);
   }
   // 艾爾莎 S 級被動 / 狂熱交叉彈道
   if (frenzy) {
@@ -3299,21 +3329,24 @@ const POWER_DEF = {
   shield: { color: "#5fa89b", label: "+" },
   bomb:   { color: "#d96b38", label: "B" },
   life:   { color: "#c93b2b", label: "♥" },
+  focus:  { color: "#7af0ff", label: "◎" },
 };
 function dropPowerup(x, y, forced) {
   if (!forced && Math.random() > 0.16) return;
-  const bag = ["gem", "gem", "shield", "bomb"];
+  const bag = ["gem", "gem", "shield", "bomb", "focus"];
   if (Math.random() < 0.1) bag.push("life");
   const type = choice(bag);
   powerups.push({ type, x, y, r: 13 * scale, vy: 90 * scale, t: 0, color: POWER_DEF[type].color });
 }
 function applyPowerup(type) {
-  Sound.power();
+  if (type === "focus") Sound.focusPickup?.();
+  else Sound.power();
   let label;
   if (type === "gem") { G.score += 400; label = "✦ +400"; }
   else if (type === "shield") { player.shield = Math.min(3, player.shield + 1); label = "護盾 +1"; }
   else if (type === "bomb") { G.bombs = Math.min(3, G.bombs + 1); label = "炸彈 +1"; }
   else if (type === "life") { player.lives = Math.min(player.maxLives, player.lives + 1); label = "生命 +1"; }
+  else if (type === "focus") { player.focusT = Math.max(player.focusT || 0, 5.5); label = "◎ 準心聚焦 5.5s!"; }
   texts.push({ x: player.x, y: player.y - 40 * scale, text: label, life: 1.1, max: 1.1, color: POWER_DEF[type].color, vy: -40 });
 }
 
@@ -3361,6 +3394,7 @@ function triggerBossPhase(e, phaseNumber) {
     particles.push({ fx: "shock", x: e.x, y: e.y, vx: 0, vy: 0, life: 0.48, max: 0.48, size: e.r * 3.8, color: e.core });
   }
   Sound.phaseBreak?.();
+  Sound.barBreak?.();
   e.barkText = phase.rage === 1 ? "別想逃出雲海！" : "全火力解放！！";
   e.barkT = 2.6;
   Sound.bossRage(e.kind, phase.rage);
@@ -3522,7 +3556,9 @@ function bossDeath(e) {
   Meta.maxStat("maxScore", G.score);
   Ach.evaluate();
   texts.push({ x: e.x, y: e.y, text: "KABOOM!!", comic: true, life: 1.25, max: 1.25, color: "#ffdb54", vy: -22 });
-  G.hitStop = Math.max(G.hitStop || 0, 0.065);
+  G.hitStop = Math.max(G.hitStop || 0, 0.22);
+  G.clearBannerT = 1.65;
+  Sound.clearSlam?.();
   G.flash = Math.max(G.flash, 0.65); G.flashColor = "255,228,150";
   if (particles.length < particleLimit()) {
     particles.push({ fx: "shock", x: e.x, y: e.y, vx: 0, vy: 0, life: 0.55, max: 0.55, size: e.r * 5.2, color: "#ffd34d" });
@@ -3537,7 +3573,14 @@ function bossDeath(e) {
       G.shake = 16;
     }, i * 70);
   }
-  for (let i = 0; i < 4; i++) dropPowerup(e.x + rand(-40, 40) * scale, e.y + rand(-20, 20) * scale, true);
+  // 魔王敗北金幣／星塵噴泉（源自實機影片 #14/#56/#58）
+  for (let i = 0; i < 6; i++) {
+    powerups.push({
+      type: "gem", x: e.x + rand(-48, 48) * scale, y: e.y + rand(-24, 24) * scale,
+      vy: rand(-70, 50) * scale, r: 13 * scale, t: rand(0, 3), color: POWER_DEF.gem.color, coinMagnet: true,
+    });
+  }
+  for (let i = 0; i < 3; i++) dropPowerup(e.x + rand(-40, 40) * scale, e.y + rand(-20, 20) * scale, true);
   ebullets.length = 0;
   for (const en of enemies) if (en.type !== "boss") en.dead = true;
   if (G.mode === "story") {
@@ -4299,6 +4342,7 @@ function startGame(rookieOrOpts) {
   G.partnerId = pilotIds[(pilotIds.indexOf(Meta.selected) + 1) % pilotIds.length];
   G.partnerCharge = 0.5; G.partnerActiveT = 0; G.partnerShotCd = 0;
   G.switchBannerT = 0; G.alertBannerT = 0; G.alertLabel = "";
+  G.clearBannerT = 0; G.pinkStarTimer = 6.5;
   G.crateSpawnedThisWave = false; G.eliteAlertedThisWave = false;
   G.mode = opts.mode === "story" ? "story" : "challenge";
   G.storyChapter = opts.chapterId || G.storyChapter || 1;
@@ -4450,6 +4494,7 @@ function enterTutorial(fromMenu) {
   G.partnerId = pilotIds[(pilotIds.indexOf(Meta.selected) + 1) % pilotIds.length];
   G.partnerCharge = 0.5; G.partnerActiveT = 0; G.partnerShotCd = 0;
   G.switchBannerT = 0; G.alertBannerT = 0; G.alertLabel = "";
+  G.clearBannerT = 0; G.pinkStarTimer = 6.5;
   G.crateSpawnedThisWave = false; G.eliteAlertedThisWave = false;
   resetControls();
   G.state = "tutorial";
@@ -5133,6 +5178,29 @@ function absorbPinkBullet(b) {
 function updateCratesAndPartner(dt) {
   if (G.switchBannerT > 0) G.switchBannerT = Math.max(0, G.switchBannerT - dt);
   if (G.alertBannerT > 0) G.alertBannerT = Math.max(0, G.alertBannerT - dt);
+  if (G.clearBannerT > 0) G.clearBannerT = Math.max(0, G.clearBannerT - dt);
+  if (player && player.focusT > 0) player.focusT = Math.max(0, player.focusT - dt);
+  // 勝利金幣噴泉全場自動吸向玩家
+  if (player && (G.clearBannerT > 0 || G.pendingDraft || G.pendingStoryClear)) {
+    for (const p of powerups) {
+      if (p.coinMagnet || p.type === "gem") {
+        const dx = player.x - p.x, dy = player.y - p.y, d = Math.hypot(dx, dy) || 1;
+        const pull = 460 * scale * dt;
+        p.x += (dx / d) * pull; p.y += (dy / d) * pull;
+      }
+    }
+  }
+  // 《發條特攻隊》Pink Star 被動節奏（源自影片 #49）：定時生成一顆可吸收粉紅星彈，維持吸粉節奏感
+  if (player && G.state === "playing" && !G.pendingDraft && !G.pendingStoryClear && !G.heroIntro) {
+    G.pinkStarTimer = (G.pinkStarTimer ?? 6.5) - dt;
+    if (G.pinkStarTimer <= 0) {
+      G.pinkStarTimer = 9.5;
+      enemyShoot(rand(52 * scale, W - 52 * scale), -18 * scale, Math.PI / 2, 92 * scale, {
+        pink: true, pinkStar: true, r: 9.2 * scale, life: 8.5,
+      });
+      Sound.pinkStarSpawn?.();
+    }
+  }
   for (let i = crates.length - 1; i >= 0; i--) {
     const c = crates[i];
     c.y += c.vy * dt;
@@ -6327,6 +6395,7 @@ function render() {
   if (G.banner && G.state === "playing") drawBanner();
   if (G.alertBannerT > 0 && G.state === "playing") drawAlertOverlay();
   if (G.switchBannerT > 0 && G.state === "playing") drawSwitchOverlay();
+  if (G.clearBannerT > 0 && G.state === "playing") drawClearOverlay();
   if (G.heroIntro && G.state === "playing") drawHeroIntroCard();
   if (G.bossActive && G.state === "playing") drawBossIntroCard();
   if (G.ultCutin && G.state === "playing") drawUltCutin();
@@ -6722,6 +6791,16 @@ function drawPlayer() {
   ctx.beginPath(); ctx.arc(player.x, player.y, 4.2 * scale, 0, TAU); ctx.fill();
   ctx.fillStyle = G.wave <= 2 ? "#fbf0d2" : "#f0d48a";
   ctx.beginPath(); ctx.arc(player.x, player.y, 2.2 * scale, 0, TAU); ctx.fill();
+  // 戰機頭頂隨身小護盾徽章 ＋ 聚焦徽章（源自實機影片 #35/#47）
+  if (player.shield > 0 || (player.focusT || 0) > 0) {
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = "900 " + (11 * scale) + "px " + FONT_UI;
+    const badge = (player.shield > 0 ? "🛡".repeat(player.shield) : "") + ((player.focusT || 0) > 0 ? " ◎" : "");
+    ctx.lineWidth = 3 * scale; ctx.strokeStyle = FX_INK;
+    ctx.strokeText(badge.trim(), player.x, player.y - 36 * scale);
+    ctx.fillStyle = (player.focusT || 0) > 0 ? "#7af0ff" : "#ffd34d";
+    ctx.fillText(badge.trim(), player.x, player.y - 36 * scale);
+  }
   ctx.restore();
 }
 
@@ -6917,6 +6996,20 @@ function drawEnemyBullets() {
     } else if (b.kind === "curveShot") {
       ctx.rotate(Math.atan2(b.vy,b.vx)); ctx.beginPath(); ctx.moveTo(-r*0.55,-r);
       ctx.quadraticCurveTo(r*1.8,0,-r*0.55,r); ctx.quadraticCurveTo(r*0.04,0,-r*0.55,-r); inkFill("#e5a7ff");
+    } else if (b.pinkStar) {
+      // 《發條特攻隊》Pink Star 定時生成粉星（源自實機影片 #49）
+      const pulse = 1 + 0.14 * Math.sin(age * 12);
+      ctx.strokeStyle = "rgba(255, 130, 196, 0.85)"; ctx.lineWidth = 1.8 * scale;
+      ctx.beginPath(); ctx.arc(0, 0, r * 1.48 * pulse, 0, TAU); ctx.stroke();
+      ctx.rotate(age * 2.6);
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * TAU - Math.PI / 2, rad = i % 2 ? r * 0.56 : r * 1.24;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      inkFill("#ff5ca8");
+      pip(0, 0, r * 0.34, FX_PAPER);
     } else if (b.heartPink) {
       // 《發條特攻隊》愛心超載粉彈：雙倍吸粉充能＋自動反擊雙追蹤金星（源自影片 #30）
       const pulse = 1 + 0.16 * Math.sin(age * 15);
@@ -7535,18 +7628,36 @@ function drawBoss(e) {
   drawCrimsonCounter(e);
   // 魔王血條 (頂部；進場第 1 拍俯衝落下前隱藏)
   if (e.entering && (e.enterT || 0) < 1.12) return;
+  // 魔王進階（rage >= 1）放招預告時，於畫面左右邊條亮出警戒線（源自影片 #44/#45）
+  if (e.rage >= 1 && e.telegraph > 0) {
+    const pulse = 0.35 + 0.35 * Math.sin(e.t * 22);
+    ctx.save();
+    ctx.fillStyle = "rgba(255, 68, 68, " + pulse + ")";
+    ctx.fillRect(0, SAFE.top, 4 * scale, H - SAFE.top - SAFE.bottom);
+    ctx.fillRect(W - 4 * scale, SAFE.top, 4 * scale, H - SAFE.top - SAFE.bottom);
+    ctx.restore();
+  }
   const bw = W * 0.7, bx = (W - bw) / 2, by = SAFE.top + 56;
+  const hpFrac = clamp(e.hp / e.maxhp, 0, 1);
+  // 3 層彩色堆疊魔王血條（x3 紫 → x2 橘 → x1 金紅）＋ 右側 xN 倍數標籤（源自影片 #41–#45/#57–#60）
+  const tierIdx = hpFrac > 0.6667 ? 3 : hpFrac > 0.3334 ? 2 : 1;
+  const tierColors = ["#e64833", "#ff8c3c", "#9b59ff"];
+  const subFrac = clamp((hpFrac - (tierIdx - 1) / 3) * 3, 0, 1);
   ctx.fillStyle = INK; ctx.fillRect(bx - 2, by - 2, bw + 4, 10 * scale + 4);
-  drawBar(bx, by, bw, 10 * scale, Math.max(0, e.hp / e.maxhp), e.color);
-  // 階段血量刻度線（33% / 66%），預告魔王轉階爆氣點
-  ctx.fillStyle = INK;
-  ctx.fillRect(bx + bw * 0.33 - 1, by - 1, 2, 10 * scale + 2);
-  ctx.fillRect(bx + bw * 0.66 - 1, by - 1, 2, 10 * scale + 2);
+  if (tierIdx > 1) {
+    ctx.fillStyle = tierColors[tierIdx - 2];
+    ctx.fillRect(bx, by, bw, 10 * scale);
+  }
+  drawBar(bx, by, bw, 10 * scale, subFrac, tierColors[tierIdx - 1]);
   const phaseTag = e.rage >= 2 ? "狂暴" : e.rage === 1 ? "P2" : "P1";
   ctx.fillStyle = e.color;
   ctx.font = "900 " + (13 * scale) + "px " + FONT_DISPLAY;
   ctx.textAlign = "center";
   inkLabel("B O S S　" + BOSS_KINDS[e.kind].name + " · " + phaseTag, W / 2, by - 6);
+  ctx.fillStyle = "#ffd34d"; ctx.textAlign = "left";
+  ctx.font = "900 " + (12 * scale) + "px " + FONT_DISPLAY;
+  inkLabel("x" + tierIdx, bx + bw + 6 * scale, by + 9 * scale);
+  ctx.textAlign = "center";
   if (e.phaseArmorT > 0) {
     ctx.fillStyle = e.core;
     ctx.font = "bold " + (10 * scale) + "px " + FONT_UI;
@@ -7702,7 +7813,9 @@ function drawHUD() {
   inkLabel(String(G.score), SAFE.left + 16, top + 22 * scale);
   ctx.fillStyle = "#e8d29d";
   ctx.font = "bold " + (12 * scale) + "px " + FONT_UI;
-  inkLabel("最高 " + G.high + (player ? " · LV." + (player.runLv || 1) : ""), SAFE.left + 16, top + 40 * scale);
+  const runSec = Math.floor(G.time || 0);
+  const clockStr = String(Math.floor(runSec / 60)).padStart(2, "0") + ":" + String(runSec % 60).padStart(2, "0");
+  inkLabel("⏱ " + clockStr + " · LV." + (player ? (player.runLv || 1) : 1), SAFE.left + 16, top + 40 * scale);
   // 左上角已裝備《發條特攻隊》超武配件徽章列
   if (player && player.tech) {
     const equippedTech = Object.keys(SUPER_TECH_DEF).filter((id) => (player.tech[id] || 0) > 0);
@@ -7852,6 +7965,38 @@ function drawSwitchOverlay() {
   ctx.fillText("SWITCH!", -72 * u, -6 * u);
   ctx.fillStyle = VINTAGE_RED; ctx.font = "800 " + (12 * u) + "px " + FONT_UI;
   ctx.fillText("★ 搭檔 " + pf.pilotName + " 雙機協同出擊!", -70 * u, 18 * u, 210 * u);
+  ctx.restore();
+}
+function drawClearOverlay() {
+  const t = G.clearBannerT;
+  if (!(t > 0)) return;
+  const u = Math.min(scale, H / 640);
+  const enter = clamp((1.65 - t) / 0.18, 0, 1);
+  const exit = clamp(t / 0.25, 0, 1);
+  const pop = enter * exit;
+  ctx.save();
+  ctx.globalAlpha = pop;
+  ctx.translate(W / 2, H * 0.36);
+  // 金色放射光芒（源自實機影片 #41/#56/#58）
+  ctx.save();
+  ctx.rotate(G.time * 0.7);
+  ctx.fillStyle = "rgba(255, 224, 96, 0.22)";
+  for (let i = 0; i < 10; i++) {
+    ctx.rotate(TAU / 10);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-14 * u, -170 * u); ctx.lineTo(14 * u, -170 * u); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  ctx.rotate(-0.07);
+  ctx.scale(0.85 + 0.15 * enter, 0.85 + 0.15 * enter);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = "900 " + (46 * u) + "px " + FONT_DISPLAY;
+  ctx.lineWidth = 8 * u; ctx.strokeStyle = FX_INK;
+  ctx.strokeText("CLEAR!!", 0, 0);
+  ctx.fillStyle = "#fff4d2";
+  ctx.fillText("CLEAR!!", 0, 0);
+  ctx.font = "900 " + (14 * u) + "px " + FONT_UI;
+  ctx.lineWidth = 4 * u; ctx.strokeText("★ 魔王擊破 · 星塵金幣全回收!", 0, 34 * u);
+  ctx.fillStyle = "#ffd34d"; ctx.fillText("★ 魔王擊破 · 星塵金幣全回收!", 0, 34 * u);
   ctx.restore();
 }
 
@@ -8367,14 +8512,31 @@ function pill(cx, cy, w, h, label, active, fontPx) {
 function drawPaused() {
   ctx.fillStyle = "rgba(20, 12, 7, 0.76)";
   ctx.fillRect(0, 0, W, H);
-  const cx = W / 2, cw = Math.min(W - 36 * scale, 290 * scale), ch = 228 * scale;
-  inkPanel(cx - cw / 2, H * 0.30, cw, ch, PAPER, 10 * scale, 5 * scale, true);
+  const cx = W / 2, cw = Math.min(W - 30 * scale, 320 * scale), hasBuild = pausedFrom === "playing" && player;
+  const ch = (hasBuild ? 286 : 228) * scale;
+  const topY = hasBuild ? H * 0.24 : H * 0.30;
+  inkPanel(cx - cw / 2, topY, cw, ch, PAPER, 10 * scale, 5 * scale, true);
   ctx.textAlign = "center";
   ctx.fillStyle = INK;
-  ctx.font = "900 " + (34 * scale) + "px " + FONT_DISPLAY;
-  ctx.fillText(pausedFrom === "tutorial" ? "教學暫停" : "中場休息", cx, H * 0.30 + 48 * scale);
+  ctx.font = "900 " + (32 * scale) + "px " + FONT_DISPLAY;
+  ctx.fillText(pausedFrom === "tutorial" ? "教學暫停" : "中場休息", cx, topY + 42 * scale);
+  let btnStart = topY + 92 * scale;
+  // 暫停畫面本局裝備與超武流派檢視器（源自實機影片 #37/#52）
+  if (hasBuild) {
+    const pf = Meta.pilotProfile(Meta.selected);
+    const techList = Object.keys(SUPER_TECH_DEF).filter((id) => (player.tech?.[id] || 0) > 0);
+    const techTxt = techList.length
+      ? techList.map((id) => SUPER_TECH_DEF[id].icon + (player.tech[id] >= 3 ? "EVO" : "★".repeat(player.tech[id]))).join(" ")
+      : "尚未取得超武配件";
+    inkPanel(cx - cw * 0.44, topY + 62 * scale, cw * 0.88, 56 * scale, "#f4e5c0", 6 * scale, 1.5 * scale);
+    ctx.fillStyle = INK; ctx.font = "900 " + (11.5 * scale) + "px " + FONT_UI;
+    ctx.fillText(pf.pilotName + " · 散彈+" + player.spread + " · 攻+" + player.dmg + " · 速+" + player.rapid, cx, topY + 79 * scale, cw * 0.82);
+    ctx.fillStyle = "#35665d"; ctx.font = "800 " + (11.5 * scale) + "px " + FONT_UI;
+    ctx.fillText("超武：" + techTxt, cx, topY + 101 * scale, cw * 0.82);
+    btnStart = topY + 150 * scale;
+  }
   // 兩顆按鈕：繼續遊戲 / 回大廳
-  const touchH = Math.max(44, 46 * scale), btn1Y = H * 0.30 + 98 * scale, nextY = btn1Y + touchH + Math.max(10, 14 * scale);
+  const touchH = Math.max(44, 46 * scale), btn1Y = btnStart, nextY = btn1Y + touchH + Math.max(10, 14 * scale);
   ui.pauseResume = pill(cx, btn1Y, 210 * scale, touchH, pausedFrom === "tutorial" ? "▶ 繼續教學" : "▶ 繼續遊戲", true, 16 * scale);
   ui.pauseQuit = pill(cx, nextY, 210 * scale, touchH, counterDrill ? "回試飛簡報" : "⌂ 回大廳", false, 16 * scale);
   ctx.fillStyle = SEPIA_MUTED; ctx.font = (12 * scale) + "px " + FONT_UI;
@@ -9727,7 +9889,7 @@ function drawDraft() {
   const availH = H - SAFE.top - SAFE.bottom, availW = W - SAFE.right - SAFE.left;
   const u = Math.min(1.35, availH / 415, availW / 355);
   const cx = (W + SAFE.left - SAFE.right)/2, w = Math.min(430 * u, availW - 26 * u);
-  const h = 76*u, gap = 9*u, topPad = 82*u;
+  const h = 76*u, gap = 9*u, topPad = 98*u;
   const rerollH = G.draftRerolls > 0 ? 34 * u : 0;
   const total = topPad + cards.length * h + Math.max(0,cards.length-1)*gap + rerollH + 22*u;
   const x = cx - w/2, y = SAFE.top + (availH-total)/2;
@@ -9736,9 +9898,22 @@ function drawDraft() {
   inkPanel(x,y,w,total,PAPER,9*u,5*u,true);
   ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = INK;
   ctx.font = "900 " + 24*u + "px " + FONT_DISPLAY;
-  ctx.fillText(mini ? "起手強化" : isXp ? "⚡ 戰鬥升級 (LV." + (player?.runLv || 2) + ")" : "過關強化", x+17*u, y+28*u);
-  ctx.fillStyle = SEPIA_MUTED; ctx.font = "700 " + 12.5*u + "px " + FONT_UI;
-  ctx.fillText(mini ? "第 2 波補給，選一項裝上戰機" : isXp ? "選擇超武配件或戰機強化，集滿 3 星觸發 ★EVO 進化" : "魔王擊破，選一項裝上戰機",x+18*u,y+56*u);
+  ctx.fillText(mini ? "起手強化" : isXp ? "⚡ 戰鬥升級 (LV." + (player?.runLv || 2) + ")" : "過關強化", x+17*u, y+24*u);
+  ctx.fillStyle = SEPIA_MUTED; ctx.font = "700 " + 11.5*u + "px " + FONT_UI;
+  ctx.fillText(mini ? "第 2 波補給，選一項裝上戰機" : isXp ? "選擇超武配件或戰機強化，集滿 3 星觸發 ★EVO 進化" : "魔王擊破，選一項裝上戰機",x+18*u,y+46*u);
+  // 頂部已裝備武裝槽總覽條（源自實機影片 #37）
+  if (player && player.tech) {
+    const slots = Object.keys(SUPER_TECH_DEF);
+    const slotW = (w - 36 * u - (slots.length - 1) * 4 * u) / slots.length;
+    slots.forEach((id, si) => {
+      const lv = player.tech[id] || 0;
+      const sx = x + 18 * u + si * (slotW + 4 * u), sy = y + 60 * u;
+      inkPanel(sx, sy, slotW, 24 * u, lv >= 3 ? SUN : lv > 0 ? "#fbf0d2" : "#dfd1b4", 4 * u, 1.2 * u);
+      ctx.textAlign = "center"; ctx.fillStyle = lv >= 3 ? VINTAGE_RED : INK;
+      ctx.font = "900 " + 9.5 * u + "px " + FONT_UI;
+      ctx.fillText(SUPER_TECH_DEF[id].icon + (lv >= 3 ? " EVO" : lv > 0 ? "★".repeat(lv) : " ·"), sx + slotW / 2, sy + 12 * u, slotW - 4 * u);
+    });
+  }
   ui.cardRects = [];
   cards.forEach((c,i) => {
     const left = x+13*u, top = y+topPad+i*(h+gap), width = w-26*u;
